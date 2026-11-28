@@ -274,8 +274,9 @@ class EngineClient(object):
             return "", 0
 
     def chart(self, port, sym, tf, timeout=3.0):
-        """v4.49: candle ASLI per timeframe (M1..MN) dari engine."""
-        body, code = self._get(port, "/api/chart?sym=%s&tf=%s"
+        """v4.49/50: candle ASLI per timeframe (M1..MN) dari engine;
+        n=260 utk warmup EMA120 (TF H1 ke atas)."""
+        body, code = self._get(port, "/api/chart?sym=%s&tf=%s&n=260"
                                % (sym, tf), timeout=timeout)
         return body, code
 
@@ -1094,6 +1095,53 @@ class LED(QWidget):
         p.drawEllipse(QPointF(9, 9), 3.2, 3.2)
 
 
+def _hl2(ohlc):
+    """Rataan harga (H+L)/2 per candle -- dasar semua indikator (user)."""
+    return [(float(k[2]) + float(k[3])) / 2.0 for k in ohlc]
+
+
+def _ema_series(vals, period):
+    """EMA eksponensial (metode EXPONENTIAL, user): seed = SMA period
+    pertama; sebelum bar ke period-1 = None (belum valid)."""
+    n = len(vals)
+    if period < 1 or n < period:
+        return [None] * n
+    out = [None] * n
+    k = 2.0 / (period + 1.0)
+    prev = sum(vals[:period]) / float(period)
+    out[period - 1] = prev
+    for i in range(period, n):
+        prev = vals[i] * k + prev * (1.0 - k)
+        out[i] = prev
+    return out
+
+
+def _bb_series(vals, period=20, dev=2.1):
+    """Bollinger Bands di atas vals (user: periode 20, selisih 2.1,
+    stddev populasi spt MT5).  Return (mid, upper, lower); None sebelum
+    bar ke period-1."""
+    n = len(vals)
+    mid = [None] * n
+    up = [None] * n
+    lo = [None] * n
+    if n < period:
+        return mid, up, lo
+    for i in range(period - 1, n):
+        w = vals[i - period + 1:i + 1]
+        m = sum(w) / float(period)
+        sd = (sum((x - m) ** 2 for x in w) / float(period)) ** 0.5
+        mid[i] = m
+        up[i] = m + dev * sd
+        lo[i] = m - dev * sd
+    return mid, up, lo
+
+
+# ---- warna indikator chart (user v4.50) ----
+_EMA21_C = "#ff9f2e"      # EMA21 ORANGE
+_EMA8_C = "#128a45"       # EMA8 HIJAU TUA
+_BB_L_C = "#565b7a"       # BB upper/lower ABU-ABU TIPIS
+
+
 class Chart(QWidget):
     """Chart kustom mewah: legend OHLC hover, glow, gradient, gold pill."""
 
@@ -1148,6 +1196,17 @@ class Chart(QWidget):
             return
         R = 56
         PW = W - R
+        # ---- v4.50 (user): INDIKATOR DI CHART, semua di rataan HL/2 --
+        # EMA13 hijau (M1-M30), EMA21 orange (semua TF), EMA8 hijau tua +
+        # EMA120 merah tebal (H1 s.d. MN), BB(20, 2.1) semua TF.
+        tfv = getattr(self.dash, "tf", "M15") or "M15"
+        higher = tfv in ("H1", "H4", "D1", "W1", "MN")
+        srcv = _hl2(ohlc)
+        ema13 = None if higher else _ema_series(srcv, 13)
+        ema21 = _ema_series(srcv, 21)
+        ema8 = _ema_series(srcv, 8) if higher else None
+        ema120 = _ema_series(srcv, 120) if higher else None
+        bbm, bbu, bbl = _bb_series(srcv, 20, 2.1)
         lo = min(min(float(k[3]) for k in ohlc), 1e18)
         hi = max(max(float(k[2]) for k in ohlc), -1e18)
         for val in (top.get("sl"), top.get("tp")):
@@ -1158,6 +1217,15 @@ class Chart(QWidget):
                     hi = max(hi, v)
             except (TypeError, ValueError):
                 pass
+        for s0 in (ema13, ema21, ema8, ema120, bbm, bbu, bbl):
+            if not s0:
+                continue
+            for v in s0:
+                if v is not None:
+                    if v < lo:
+                        lo = v
+                    if v > hi:
+                        hi = v
         if hi <= lo:
             lo, hi = lo - 1, hi + 1
         pad = (hi - lo) * 0.07
@@ -1220,10 +1288,38 @@ class Chart(QWidget):
             p.setBrush(QBrush(c0))
             p.drawRect(QRectF(x0, ytp, cw, ybt - ytp))
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(qcol(CY, 80), 3))
-        p.drawPath(apath)
-        p.setPen(QPen(QColor(CY), 1))
-        p.drawPath(apath)
+        # v4.50 (user): garis harga cyan lama DIGANTI 5 indikator agar
+        # chart bersih (gradasi area di bawah harga tetap ada).
+
+        def _poly(series, col, w0=1, dashed=False):
+            if not series:
+                return
+            pen0 = QPen(QColor(col), w0)
+            if dashed:
+                pen0.setStyle(Qt.DashLine)
+            p.setPen(pen0)
+            p.setBrush(Qt.NoBrush)
+            cur = None
+            for i0 in range(n):
+                v0 = series[i0]
+                if v0 is None:
+                    cur = None
+                    continue
+                pt = QPointF(4 + i0 * step + cw / 2, y(v0))
+                if cur is not None:
+                    p.drawLine(cur, pt)
+                cur = pt
+
+        _poly(bbm, CY, 1, dashed=True)          # BB middle BIRU putus-putus
+        _poly(bbu, _BB_L_C, 1)                  # BB upper abu-abu tipis
+        _poly(bbl, _BB_L_C, 1)                  # BB lower abu-abu tipis
+        if ema13 is not None:
+            _poly(ema13, GRN, 1)                # EMA13 HIJAU (M1-M30)
+        _poly(ema21, _EMA21_C, 1)               # EMA21 ORANGE (semua TF)
+        if ema8 is not None:
+            _poly(ema8, _EMA8_C, 1)             # EMA8 HIJAU TUA (H1+)
+        if ema120 is not None:
+            _poly(ema120, RED, 3)               # EMA120 MERAH TEBAL (H1+)
         for val, c0, nm in ((top.get("sl"), RED, "SL"),
                             (top.get("tp"), GRN, "TP")):
             try:
