@@ -1102,7 +1102,9 @@ def make_handler(cc, password=""):
                     if br is None:
                         raise ValueError("broker belum siap")
                     rsym = (cc.resolved or {}).get(sym, sym)
-                    bars = br.copy_rates(rsym, tf, n)
+                    # MT4/MT5 menamai monthly MN1; UI memakai MN.
+                    broker_tf = "MN1" if tf == "MN" else tf
+                    bars = br.copy_rates(rsym, broker_tf, n)
                     if not bars or len(bars.get("close") or []) < 2:
                         raise ValueError("data %s %s belum tersedia"
                                          % (sym, tf))

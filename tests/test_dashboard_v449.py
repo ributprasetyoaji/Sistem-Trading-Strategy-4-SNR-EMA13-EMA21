@@ -144,7 +144,8 @@ def test_5_tf_refresh_aman_tanpa_engine():
     top = {"symbol": "XAUUSD", "price": 3949.1, "digits": 2,
            "ohlc": [(1, 1.0, 1.1, 0.9, 1.0), (2, 1.0, 1.1, 0.9, 1.05)]}
     d._tf_refresh(top)                  # engine mati -> TIDAK boleh crash
-    assert d.chart.last is top          # fallback ke data scan (M15)
+    assert d.chart.last["ohlc"] == []  # jangan salah label candle timeframe lain
+    assert "H4 belum tersedia" in d.chart.last["chart_message"]
 
 
 import pytest  # noqa: E402

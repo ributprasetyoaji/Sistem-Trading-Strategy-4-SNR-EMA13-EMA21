@@ -63,5 +63,5 @@ def test_engine_source_perbaikan():
 def test_qt_chart_fallback_bercandle():
     qt = open(os.path.join(os.path.dirname(__file__), "..", "python",
                            "cc_qtdashboard.py"), encoding="utf-8").read()
-    assert 'if top is not None and not (top.get("ohlc") or []):' in qt
+    assert 'if top is not None and not self.sel_sym and not (top.get("ohlc") or []):' in qt
     assert "baris ber-candle lain" in qt

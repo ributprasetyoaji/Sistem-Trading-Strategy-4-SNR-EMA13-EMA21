@@ -41,6 +41,8 @@ int TFMinutes(string tf)
    if(tf == "H1")  return(PERIOD_H1);
    if(tf == "H4")  return(PERIOD_H4);
    if(tf == "D1")  return(PERIOD_D1);
+   if(tf == "W1")  return(PERIOD_W1);
+   if(tf == "MN1") return(PERIOD_MN1);
    return(0);
   }
 
@@ -90,6 +92,11 @@ void ProcessCmdFile(string fname)
       string act  = parts[1];
       string pay  = "";
       if(ArraySize(parts) > 2) pay = parts[2];
+      // Khusus data chart RATES: satukan simbol, TF dan jumlah candle.
+      // Perintah trading lain sengaja tidak diubah.
+      if(act == "RATES")
+         for(int pi = 3; pi < ArraySize(parts); pi++)
+            pay += "|" + parts[pi];
       double idv  = StrToDouble(cid);
       string gv   = "RBTFX_LAST_" + suffix;
       if(idv <= GlobalVariableGet(gv)) continue;   // sudah diproses
@@ -125,7 +132,7 @@ void HandleCommand(string suffix, string cid, string act, string pay)
       for(int i = n - 1; i >= 0; i--)
         {
          datetime t = iTime(sym, mins, i);
-         if(t <= 0) break;
+         if(t <= 0) continue;
          string row = IntegerToString((int)t) + "," +
                       DoubleToStr(iOpen(sym, mins, i), dig) + "," +
                       DoubleToStr(iHigh(sym, mins, i), dig) + "," +

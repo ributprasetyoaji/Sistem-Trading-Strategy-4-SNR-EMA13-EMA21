@@ -204,7 +204,7 @@ def test_v52_zoom_in_out():
     assert "self.zoom = 1.0" in src
     assert "def wheelEvent" in src and "def _zoom_step" in src
     assert "min(12.0, max(1.0" in src            # clamp zoom 1..12x
-    assert "max(10, min(n_full" in src           # minimal 10 candle
+    assert "max(10, min(total" in src           # minimal 10 candle
     # indikator dihitung SEBELUM slice (kontinu), slice hanya jendela
     assert src.index("srcv = _hl2(ohlc)") < \
         src.index("ohlc = ohlc[-vis:]")

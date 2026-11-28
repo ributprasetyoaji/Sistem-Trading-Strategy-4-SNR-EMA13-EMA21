@@ -8,6 +8,7 @@ Sumber data: http://127.0.0.1:<port>/api/status (8081/8080 otomatis).
 Dependensi: PySide6-Essentials (fallback Tk: cc_tkdashboard.py).
 """
 import json
+import math
 import re
 import sys
 import threading
@@ -1142,6 +1143,53 @@ _EMA8_C = "#128a45"       # EMA8 HIJAU TUA
 _BB_L_C = "#565b7a"       # BB upper/lower ABU-ABU TIPIS
 
 
+def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None):
+    """Viewport: zoom horizontal dan vertikal, terpusat harga terakhir.
+
+    FIT memuat indikator dan SL/TP; zoom boleh memotong objek di luar layar.
+    """
+    total = len(ohlc)
+    vis = max(10, min(total, int(round(total / zoom))))
+    rows = ohlc[-vis:]
+    vals = [float(row[3]) for row in ohlc] + [float(row[2]) for row in ohlc]
+    for line in series:
+        if line:
+            vals.extend(v for v in line if v is not None and math.isfinite(v))
+    # Level posisi boleh sangat jauh: hanya FIT perlu memuat semua level.
+    # Basis zoom tetap range harga + indikator, agar candle bisa membesar.
+    core_lo, core_hi = min(vals), max(vals)
+    for level in (sl, tp):
+        try:
+            v = float(level)
+            if v > 0 and math.isfinite(v):
+                vals.append(v)
+        except (TypeError, ValueError):
+            pass
+    lo, hi = min(vals), max(vals)
+    if hi <= lo:
+        pad = max(abs(hi) * 0.001, 0.00001)
+        lo, hi = lo - pad, hi + pad
+    pad = (hi - lo) * 0.07
+    lo, hi = lo - pad, hi + pad
+    if zoom > 1.0:
+        # Berikan pembesaran vertikal nyata bahkan ketika range BB lebar.
+        mid = float(rows[-1][4])
+        core_span = core_hi - core_lo
+        if core_span <= 0:
+            core_span = max(abs(mid) * 0.002, 0.00002)
+        half = core_span * 1.14 / (2.0 * zoom)
+        lo, hi = mid - half, mid + half
+    step = max(1.0, (width - 56 - 8) / float(len(rows)))
+    cw = min(48.0, max(0.8, step * 0.72))
+    return vis, lo, hi, step, cw
+
+
+def _chart_time_label(ts, tf):
+    fmt0 = "%H:%M" if tf in ("M1", "M5", "M15", "M30") else \
+        ("%d/%m %H:%M" if tf in ("H1", "H4") else "%d/%m/%y")
+    return time.strftime(fmt0, time.localtime(int(ts)))
+
+
 class Chart(QWidget):
     """Chart kustom mewah: legend OHLC hover, glow, gradient, gold pill."""
 
@@ -1209,7 +1257,8 @@ class Chart(QWidget):
                                  "background:transparent;" % dcol.name())
         if len(ohlc) < 2:
             p.setPen(QColor(DIM)); p.setFont(sans(8))
-            p.drawText(self.rect(), Qt.AlignCenter, "menunggu data candle...")
+            msg = top.get("chart_message") or "menunggu data candle..."
+            p.drawText(self.rect(), Qt.AlignCenter, msg)
             return
         R = 56
         PW = W - R
@@ -1232,7 +1281,9 @@ class Chart(QWidget):
         # TERAKHIR.  Indikator tetap dihitung dari SEMUA data di atas
         # (EMA/BB kontinu), hanya jendela tampil yang dislice.
         n_full = len(ohlc)
-        vis = max(10, min(n_full, int(round(n_full / self.zoom))))
+        vis, lo, hi, step, cw = _chart_geometry(
+            ohlc, (ema13, ema21, ema8, ema120, bbm, bbu, bbl, bbu3, bbl3),
+            self.zoom, W, top.get("sl"), top.get("tp"))
         if vis < n_full:
             ohlc = ohlc[-vis:]
         ema13 = ema13[-vis:] if ema13 else ema13
@@ -1260,32 +1311,6 @@ class Chart(QWidget):
                            + "%.2f%%" % chg)
         d.lb_chpct.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
                                  "background:transparent;" % dcol.name())
-        lo = min(min(float(k[3]) for k in ohlc), 1e18)
-        hi = max(max(float(k[2]) for k in ohlc), -1e18)
-        for val in (top.get("sl"), top.get("tp")):
-            try:
-                v = float(val)
-                if v > 0:
-                    lo = min(lo, v)
-                    hi = max(hi, v)
-            except (TypeError, ValueError):
-                pass
-        for s0 in (ema13, ema21, ema8, ema120, bbm, bbu, bbl,
-                   bbu3, bbl3):
-            if not s0:
-                continue
-            for v in s0:
-                if v is not None:
-                    if v < lo:
-                        lo = v
-                    if v > hi:
-                        hi = v
-        if hi <= lo:
-            lo, hi = lo - 1, hi + 1
-        pad = (hi - lo) * 0.07
-        lo -= pad
-        hi += pad
-
         def y(v):
             return 8 + (hi - v) / (hi - lo) * (H - 26)
 
@@ -1306,19 +1331,21 @@ class Chart(QWidget):
             p.setPen(QColor("#565b7a")); p.setFont(mono(6))
             p.drawText(QPointF(W - R + 6, gy + 3), fmt(gv, digits))
         n = len(ohlc)
-        step = (PW - 8) / float(n)
-        cw = min(7.0, max(2.0, step * 0.72))
+        # Candle terpusat dalam slot, membesar bersama zoom.
+        x_offset = (step - cw) / 2.0
         cl = [float(k[4]) for k in ohlc]
+        p.save()
+        p.setClipRect(QRectF(0, 8, PW, H - 26))
         apath = QPainterPath()
         for i0 in range(n):
-            pt = QPointF(4 + i0 * step + cw / 2, y(cl[i0]))
+            pt = QPointF(4 + i0 * step + step / 2, y(cl[i0]))
             if i0 == 0:
                 apath.moveTo(pt)
             else:
                 apath.lineTo(pt)
         afill = QPainterPath(apath)
-        afill.lineTo(4 + (n - 1) * step + cw / 2, H - 20)
-        afill.lineTo(4 + cw / 2, H - 20)
+        afill.lineTo(4 + (n - 1) * step + step / 2, H - 20)
+        afill.lineTo(4 + step / 2, H - 20)
         afill.closeSubpath()
         grad = QLinearGradient(QPointF(0, 8), QPointF(0, H - 20))
         ctop = QColor(dcol); ctop.setAlpha(44)
@@ -1329,7 +1356,7 @@ class Chart(QWidget):
         p.setBrush(QBrush(grad))
         p.drawPath(afill)
         for i0, k in enumerate(ohlc):
-            x0 = 4 + i0 * step
+            x0 = 4 + i0 * step + x_offset
             up = float(k[4]) >= float(k[1])
             c0 = QColor(GRN if up else RED)
             xc = x0 + cw / 2
@@ -1353,16 +1380,20 @@ class Chart(QWidget):
                 pen0.setStyle(Qt.DashLine)
             p.setPen(pen0)
             p.setBrush(Qt.NoBrush)
-            cur = None
+            path = QPainterPath()
+            active = False
             for i0 in range(n):
                 v0 = series[i0]
                 if v0 is None:
-                    cur = None
+                    active = False
                     continue
-                pt = QPointF(4 + i0 * step + cw / 2, y(v0))
-                if cur is not None:
-                    p.drawLine(cur, pt)
-                cur = pt
+                pt = QPointF(4 + i0 * step + step / 2, y(v0))
+                if active:
+                    path.lineTo(pt)
+                else:
+                    path.moveTo(pt)
+                    active = True
+            p.drawPath(path)
 
         _poly(bbm, CY, 1, dashed=True)          # BB middle BIRU putus-putus
         _poly(bbu, _BB_L_C, 1)                  # BB upper abu-abu tipis
@@ -1377,11 +1408,12 @@ class Chart(QWidget):
             _poly(ema8, _EMA8_C, 1)             # EMA8 HIJAU TUA (H1+)
         if ema120 is not None:
             _poly(ema120, RED, 3)               # EMA120 MERAH TEBAL (H1+)
+        p.restore()
         for val, c0, nm in ((top.get("sl"), RED, "SL"),
                             (top.get("tp"), GRN, "TP")):
             try:
                 v = float(val)
-                if v > 0:
+                if v > 0 and lo <= v <= hi:
                     yy = y(v)
                     pen2 = QPen(QColor(c0), 1)
                     pen2.setStyle(Qt.CustomDashLine)
@@ -1416,12 +1448,19 @@ class Chart(QWidget):
         if getattr(self.dash, "_aph", False):
             p.setBrush(QBrush(qcol(dcol, 210)))
             p.setPen(Qt.NoPen)
-            p.drawEllipse(QPointF(4 + (n - 1) * step + cw / 2, ly), 2.6, 2.6)
+            p.drawEllipse(QPointF(4 + (n - 1) * step + step / 2, ly), 2.6, 2.6)
         p.setPen(QColor("#565b7a")); p.setFont(mono(6))
         for i0 in (0, n // 3, n * 2 // 3, n - 1):
-            t0 = time.strftime("%H:%M", time.localtime(int(ohlc[i0][0])))
-            x0 = 4 + i0 * step + cw / 2
+            t0 = _chart_time_label(ohlc[i0][0], tfv)
+            x0 = 4 + i0 * step + step / 2
             p.drawText(QPointF(min(max(x0 - 12, 2), PW - 26), H - 7), t0)
+        notice = top.get("chart_notice") or ""
+        if higher and len(srcv) < 121:
+            notice = (notice + "  |  " if notice else "") + \
+                "EMA120: riwayat belum cukup (%d candle; perlu 121)" % len(srcv)
+        if notice:
+            p.setPen(QColor(AMBER)); p.setFont(sans(7))
+            p.drawText(QPointF(10, H - 27), notice)
         hi0 = None
         if 0 <= self.mx <= PW and 2 <= self.my <= H - 20:
             penx = QPen(QColor(DIM), 1)
@@ -1429,7 +1468,7 @@ class Chart(QWidget):
             penx.setDashPattern([1, 3])
             p.setPen(penx)
             i0 = int(max(0, min(n - 1, (self.mx - 4) / step)))
-            xc = 4 + i0 * step + cw / 2
+            xc = 4 + i0 * step + step / 2
             p.drawLine(QPointF(xc, 0), QPointF(xc, H - 20))
             p.drawLine(QPointF(0, self.my), QPointF(PW, self.my))
             vv = hi - (self.my - 8) * (hi - lo) / float(H - 26)
@@ -1440,7 +1479,7 @@ class Chart(QWidget):
             hi0 = i0
         if hi0 is not None:
             k = ohlc[hi0]
-            t0 = time.strftime("%H:%M", time.localtime(int(k[0])))
+            t0 = _chart_time_label(k[0], tfv)
             info = ("%s   O %s   H %s   L %s   C %s" % (
                 t0, fmt(k[1], digits), fmt(k[2], digits),
                 fmt(k[3], digits), fmt(k[4], digits)))
@@ -2603,41 +2642,51 @@ class Dash(QWidget):
             if code != 200:
                 return None
             j = json.loads(body)
-            if not j.get("ok"):
+            if not j.get("ok") or str(j.get("symbol", "")).upper() != sym.upper() \
+                    or str(j.get("tf", "")).upper() != tf.upper():
                 return None
             ohlc = j.get("ohlc") or []
+            last_ts = None
+            for row in ohlc:
+                if len(row) < 5:
+                    return None
+                ts = int(row[0])
+                op, hi, lo, close = [float(v) for v in row[1:5]]
+                if not all(math.isfinite(v) for v in (op, hi, lo, close)) \
+                        or hi < max(op, close, lo) or lo > min(op, close, hi) \
+                        or (last_ts is not None and ts <= last_ts):
+                    return None
+                last_ts = ts
             return ohlc if len(ohlc) >= 2 else None
         except Exception:
             return None
 
     def _tf_refresh(self, top):
-        """Chart pakai TF aktif: M15 = data scan (gratis); TF lain =
-        fetch engine dgn cache 30 dtk (klik = ngecek candle ASLI)."""
+        """Setiap TF berasal dari endpoint TF yang sama, bukan data scan M5."""
         if not top:
             return
         sym = top.get("symbol", "-")
-        if self.tf == "M15":
-            self._tf_key = None
-            self.chart.set_top(top)
-            return
         now = time.time()
-        key = (sym, self.tf)
+        key = (self.active_port, sym, self.tf)
         hit = self._tf_cache.get(key)
+        notice = ""
         if hit and now - hit[1] < 30.0:
-            ohlc = hit[0]                  # cache segar (jangan spam)
+            ohlc = hit[0]
         else:
             ohlc = self._fetch_chart(sym, self.tf)
             if ohlc:
                 self._tf_cache[key] = (ohlc, now)
             elif hit:
-                ohlc = hit[0]              # engine lirih -> cache lama
+                ohlc = hit[0]
+                notice = "Data %s %s tersimpan; pembaruan gagal" % (sym, self.tf)
             else:
-                self._tf_key = key
-                self.chart.set_top(top)    # belum ada data TF ini
-                return
+                ohlc = []
+                notice = "Data %s %s belum tersedia" % (sym, self.tf)
         self._tf_key = key
         t2 = dict(top)
         t2["ohlc"] = ohlc
+        t2["chart_notice"] = notice
+        t2["chart_message"] = notice
         self.chart.set_top(t2)
 
     def _apply_cf(self, s):
@@ -2658,7 +2707,7 @@ class Dash(QWidget):
             top = rows[0]
         # v4.41: baris terpilih sesaat TANPA candle (NO-DATA / fetch MT5
         # gagal) -> pakai baris ber-candle lain; chart TIDAK pernah kosong
-        if top is not None and not (top.get("ohlc") or []):
+        if top is not None and not self.sel_sym and not (top.get("ohlc") or []):
             for r in rows:
                 if r.get("ohlc"):
                     top = r

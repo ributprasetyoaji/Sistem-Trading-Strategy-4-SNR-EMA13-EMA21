@@ -1235,7 +1235,7 @@ class MT4Broker:
 
     is_sim = False
     kind = "MT4"
-    _TFS = ("M1", "M5", "M15", "M30", "H1", "H4", "D1")
+    _TFS = ("M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1")
 
     def __init__(self, cfg, log=print):
         self.cfg = cfg
