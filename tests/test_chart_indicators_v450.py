@@ -151,10 +151,10 @@ class _MiniDash(object):
         return _Lbl()
 
 
-def test_client_chart_n260():
+def test_client_chart_n500():
     src = open(os.path.join(PYDIR, "cc_qtdashboard.py"), encoding="utf-8").read()
-    assert "/api/chart?sym=%s&tf=%s&n=260" in src, \
-        "fetch TF meminta 260 bar (warmup EMA120)"
+    assert "/api/chart?sym=%s&tf=%s&n=500" in src, \
+        "fetch TF meminta 500 bar (warmup EMA120)"
     cc = open(os.path.join(PYDIR, "cc_dashboard.py"), encoding="utf-8").read()
     assert 'min(int(n), 500)' in cc          # cap endpoint tetap
 

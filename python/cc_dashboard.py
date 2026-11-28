@@ -1116,6 +1116,9 @@ def make_handler(cc, password=""):
                             for i in range(len(bars["close"]))]
                     self._send(200, json.dumps(
                         {"ok": True, "symbol": sym, "tf": tf,
+                         "broker_symbol": rsym,
+                         "source": "SIMULASI" if getattr(br, "is_sim", False)
+                                   else getattr(br, "kind", "UNKNOWN"),
                          "n": len(ohlc), "ohlc": ohlc}),
                         "application/json")
                 except Exception as e:

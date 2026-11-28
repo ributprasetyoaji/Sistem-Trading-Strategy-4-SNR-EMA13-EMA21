@@ -90,6 +90,7 @@ def test_api_ambil_candle_broker_tf_yang_tepat(tf):
         with urllib.request.urlopen('http://127.0.0.1:%d/api/chart?sym=XAUUSD&tf=%s&n=260' % (srv.server_port,tf)) as r:
             body=json.load(r)
         assert body['tf']==tf and body['symbol']=='XAUUSD' and len(body['ohlc'])==30
+        assert body['broker_symbol']=='GOLD.m' and body['source']=='UNKNOWN'
         assert b.call == ('GOLD.m', 'MN1' if tf=='MN' else tf,260)
         assert body['ohlc'] == candles(30,100+TFS.index(tf)*10)
     finally:
@@ -122,7 +123,8 @@ def test_gagal_dan_cache_tidak_bocor_tf():
     for tf in TFS:
         d.tf=tf;d._tf_refresh(source)
         assert d.chart.top['ohlc']==candles(30,100+TFS.index(tf)*10)
-    d.tf='M15';d.client.mode='fail'; d._tf_cache[(8082,'XAUUSD','M15')]=(candles(30,120),time.time()-31)
+    d.tf='M15';d.client.mode='fail'; key=(8082,'XAUUSD','M15',None,None,None,None)
+    d._tf_cache[key]=(candles(30,120),time.time()-31, {})
     d._tf_refresh(source);assert 'tersimpan' in d.chart.top['chart_notice']
     d._tf_cache.clear();d._tf_refresh(source);assert d.chart.top['ohlc']==[]
     assert 'belum tersedia' in d.chart.top['chart_message']

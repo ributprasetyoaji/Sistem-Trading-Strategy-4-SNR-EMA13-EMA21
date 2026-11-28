@@ -276,8 +276,8 @@ class EngineClient(object):
 
     def chart(self, port, sym, tf, timeout=3.0):
         """v4.49/50: candle ASLI per timeframe (M1..MN) dari engine;
-        n=260 utk warmup EMA120 (TF H1 ke atas)."""
-        body, code = self._get(port, "/api/chart?sym=%s&tf=%s&n=260"
+        n=500 utk warmup EMA120 (TF H1 ke atas)."""
+        body, code = self._get(port, "/api/chart?sym=%s&tf=%s&n=500"
                                % (sym, tf), timeout=timeout)
         return body, code
 
@@ -1184,10 +1184,12 @@ def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None):
     return vis, lo, hi, step, cw
 
 
-def _chart_time_label(ts, tf):
+def _chart_time_label(ts, tf, source=""):
     fmt0 = "%H:%M" if tf in ("M1", "M5", "M15", "M30") else \
         ("%d/%m %H:%M" if tf in ("H1", "H4") else "%d/%m/%y")
-    return time.strftime(fmt0, time.localtime(int(ts)))
+    # MT5 API: UTC. MT4 iTime() adalah waktu server broker, bukan UTC.
+    offset = 0 if str(source).upper() == "MT4" else 7 * 3600
+    return time.strftime(fmt0, time.gmtime(int(ts) + offset))
 
 
 class Chart(QWidget):
@@ -1277,6 +1279,15 @@ class Chart(QWidget):
         # (middle-nya = garis sama dgn BB 20/2.1 karena period & sumber
         # sama; yang baru terlihat = pita upper/lower lebih LEBAR)
         bbm3, bbu3, bbl3 = _bb_series(srcv, 20, 3.0)
+        # Riwayat ekstra dipakai utk warmup, bukan memadatkan chart FIT.
+        # Indikator dihitung di atas SELURUH data sebelum slice ini.
+        ohlc = ohlc[-260:]
+        ema13 = ema13[-260:] if ema13 else ema13
+        ema21 = ema21[-260:] if ema21 else ema21
+        ema8 = ema8[-260:] if ema8 else ema8
+        ema120 = ema120[-260:] if ema120 else ema120
+        bbm, bbu, bbl = bbm[-260:], bbu[-260:], bbl[-260:]
+        bbm3, bbu3, bbl3 = bbm3[-260:], bbu3[-260:], bbl3[-260:]
         # ---- v4.52 (user): ZOOM -- tampilkan hanya 'vis' candle
         # TERAKHIR.  Indikator tetap dihitung dari SEMUA data di atas
         # (EMA/BB kontinu), hanya jendela tampil yang dislice.
@@ -1451,9 +1462,14 @@ class Chart(QWidget):
             p.drawEllipse(QPointF(4 + (n - 1) * step + step / 2, ly), 2.6, 2.6)
         p.setPen(QColor("#565b7a")); p.setFont(mono(6))
         for i0 in (0, n // 3, n * 2 // 3, n - 1):
-            t0 = _chart_time_label(ohlc[i0][0], tfv)
+            t0 = _chart_time_label(ohlc[i0][0], tfv, top.get("chart_source_kind"))
             x0 = 4 + i0 * step + step / 2
             p.drawText(QPointF(min(max(x0 - 12, 2), PW - 26), H - 7), t0)
+        source = top.get("chart_source") or ""
+        if source:
+            p.setPen(QColor(AMBER if "SIMULASI" in source else DIM2))
+            p.setFont(sans(7))
+            p.drawText(QPointF(10, H - 42), source)
         notice = top.get("chart_notice") or ""
         if higher and len(srcv) < 121:
             notice = (notice + "  |  " if notice else "") + \
@@ -1479,7 +1495,7 @@ class Chart(QWidget):
             hi0 = i0
         if hi0 is not None:
             k = ohlc[hi0]
-            t0 = _chart_time_label(k[0], tfv)
+            t0 = _chart_time_label(k[0], tfv, top.get("chart_source_kind"))
             info = ("%s   O %s   H %s   L %s   C %s" % (
                 t0, fmt(k[1], digits), fmt(k[2], digits),
                 fmt(k[3], digits), fmt(k[4], digits)))
@@ -2264,6 +2280,7 @@ class Dash(QWidget):
             self.btn_auth.setVisible(False)
             self._apply(data)
         elif isinstance(data, dict) and data.get("error") == "auth":
+            self._chart_offline_notice("Akses chart ditolak; data terakhir")
             if not self.need_auth:
                 self.need_auth = True
                 self.lb_status.setText(
@@ -2275,12 +2292,19 @@ class Dash(QWidget):
                 self.ent_pw.setVisible(True)
                 self.btn_auth.setVisible(True)
         else:
+            self._chart_offline_notice("Engine offline; data chart terakhir")
             self.led.set_col(RED)
             self.lb_status.setText(
                 "ENGINE OFFLINE \u2014 JALANKAN MULAI_SEMUA.BAT DULU")
             self.lb_status.setStyleSheet(
                 "color:%s;font-size:10pt;font-weight:bold;background:"
                 "transparent;" % RED)
+
+    def _chart_offline_notice(self, message):
+        top = dict(getattr(self.chart, "top", {}) or {})
+        top["chart_notice"] = message
+        top["chart_message"] = message
+        self.chart.set_top(top)
 
     def _led(self, col):
         self._led_col = col
@@ -2330,10 +2354,12 @@ class Dash(QWidget):
                 "\u25cf ONLINE v%s" % s.get("version", "-"))
             self.ch["PYTHON ENGINE"][1].setStyleSheet(
                 chipstyle % (GRN, MONO))
+        _sim_chart = str(mode).upper() == "SIMULASI"
         self.ch["MTS"][1].setText(
-            "\u25cf CONNECTED" if conn else "\u25cf SIMULASI")
+            "\u25cf SIMULASI" if _sim_chart else
+            ("\u25cf CONNECTED" if conn else "\u25cf OFFLINE"))
         self.ch["MTS"][1].setStyleSheet(
-            chipstyle % (GRN if conn else AMBER, MONO))
+            chipstyle % (AMBER if _sim_chart or not conn else GRN, MONO))
         self.ch["MTS"][0].findChild(QLabel, "chipt").setText(
             s.get("terminal", "MT5"))   # v3.87 (user): tanpa nama server
         self.ch["AKUN"][1].setText("%s #%s" % (mode, acc.get("login", "-")))
@@ -2637,6 +2663,7 @@ class Dash(QWidget):
         p = self.active_port
         if not p:
             return None
+        self._last_chart_meta = {}
         try:
             body, code = self.client.chart(p, sym, tf)
             if code != 200:
@@ -2644,6 +2671,16 @@ class Dash(QWidget):
             j = json.loads(body)
             if not j.get("ok") or str(j.get("symbol", "")).upper() != sym.upper() \
                     or str(j.get("tf", "")).upper() != tf.upper():
+                return None
+            # Status dan chart harus berasal dari jenis sumber yang sama;
+            # cegah race saat engine berpindah dari simulasi ke terminal.
+            snap = getattr(self, "snap", {}) or {}
+            mode = str(snap.get("mode", "")).upper()
+            terminal = str(snap.get("terminal", "")).upper()
+            source = str(j.get("source", "")).upper()
+            if source and ((mode == "SIMULASI" and source != "SIMULASI") or
+                           (mode == "LIVE" and (source == "SIMULASI" or
+                            (terminal in ("MT4", "MT5") and source != terminal)))):
                 return None
             ohlc = j.get("ohlc") or []
             last_ts = None
@@ -2657,7 +2694,11 @@ class Dash(QWidget):
                         or (last_ts is not None and ts <= last_ts):
                     return None
                 last_ts = ts
-            return ohlc if len(ohlc) >= 2 else None
+            if len(ohlc) < 2:
+                return None
+            self._last_chart_meta = {"source": source,
+                                     "broker_symbol": j.get("broker_symbol", sym)}
+            return ohlc
         except Exception:
             return None
 
@@ -2667,18 +2708,25 @@ class Dash(QWidget):
             return
         sym = top.get("symbol", "-")
         now = time.time()
-        key = (self.active_port, sym, self.tf)
+        snap = getattr(self, "snap", {}) or {}
+        acc = snap.get("account") or {}
+        # Cache simulasi, broker/server/akun berbeda tidak boleh bercampur.
+        key = (self.active_port, sym, self.tf, snap.get("mode"),
+               snap.get("terminal"), acc.get("server"), acc.get("login"))
         hit = self._tf_cache.get(key)
         notice = ""
-        if hit and now - hit[1] < 30.0:
-            ohlc = hit[0]
+        meta = {}
+        if hit and now - hit[1] < 5.0:
+            ohlc, meta = hit[0], hit[2]
         else:
             ohlc = self._fetch_chart(sym, self.tf)
             if ohlc:
-                self._tf_cache[key] = (ohlc, now)
+                meta = getattr(self, "_last_chart_meta", {})
+                self._tf_cache[key] = (ohlc, now, meta)
             elif hit:
-                ohlc = hit[0]
-                notice = "Data %s %s tersimpan; pembaruan gagal" % (sym, self.tf)
+                ohlc, meta = hit[0], hit[2]
+                notice = "Data %s %s tersimpan %ds; pembaruan gagal" % (
+                    sym, self.tf, max(0, int(now - hit[1])))
             else:
                 ohlc = []
                 notice = "Data %s %s belum tersedia" % (sym, self.tf)
@@ -2687,6 +2735,12 @@ class Dash(QWidget):
         t2["ohlc"] = ohlc
         t2["chart_notice"] = notice
         t2["chart_message"] = notice
+        broker_sym = str(meta.get("broker_symbol") or sym)
+        src = str(meta.get("source") or snap.get("terminal") or "")
+        server = str(acc.get("server") or "")
+        t2["chart_source_kind"] = src
+        t2["chart_source"] = " | ".join(x for x in (
+            src, broker_sym, server, "SERVER MT4" if src == "MT4" else "WIB") if x)
         self.chart.set_top(t2)
 
     def _apply_cf(self, s):
