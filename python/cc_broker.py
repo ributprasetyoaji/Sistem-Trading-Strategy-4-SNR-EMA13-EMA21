@@ -382,6 +382,7 @@ def classify_account_deals(deals, t_buy=0, t_sell=1, eps=0.01):
 
 class MT5Broker:
     is_sim = False
+    kind = "MT5"  # v4.57: status & chart harus mengidentifikasi sumber sama
 
     def __init__(self, cfg, log=print):
         self.cfg = cfg
