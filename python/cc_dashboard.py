@@ -912,8 +912,9 @@ $('c-loop').textContent=s.loop_ms+' ms';
 const halt=s.risk.manual_halt;
 $('halt').textContent=halt?'⏸ OFF':'⚡ ON';
 $('halt').className=halt?'':'resume';
-$('halt').title=halt?'TRADING BERHENTI (MANUAL HALT) — klik untuk ON lagi':'TRADING AKTIF — klik untuk HALT (hentikan order baru)';
-$('statusline').textContent=s.risk.halted?'TRADING HALTED — DAILY LOSS LIMIT ACTIVE':
+$('halt').title=s.strategy_empty?'SISTEM '+(halt?'OFF':'ON')+' — STRATEGI KOSONG, ENTRY & EXIT OFF':(halt?'TRADING BERHENTI (MANUAL HALT) — klik untuk ON lagi':'TRADING AKTIF — klik untuk HALT (hentikan order baru)');
+$('statusline').textContent=s.strategy_empty?('SISTEM '+(halt?'OFF':'ON')+' — STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF'):
+ s.risk.halted?'TRADING HALTED — DAILY LOSS LIMIT ACTIVE':
  halt?'MANUAL HALT — NO NEW ORDERS':
  s.connected?'ALL SYSTEMS OPERATIONAL ['+s.mode+']':'LINK DOWN - RETRYING...';
 $('statusline').style.color=(s.risk.halted||halt)?'var(--red)':'var(--grn)';

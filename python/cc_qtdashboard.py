@@ -344,6 +344,7 @@ class EngineClient(object):
 class Sig(QObject):
     data = Signal(dict)
     lot = Signal(str, str)   # v4.38: pesan feedback set lot/switch
+    halt_done = Signal(bool)
 
 
 # -------------------------------------------------- widget custom -----------
@@ -1537,6 +1538,9 @@ class Dash(QWidget):
         self.sig = Sig()
         self.sig.data.connect(self._on_data)
         self.sig.lot.connect(self._set_lot_info)
+        self.sig.halt_done.connect(self._halt_done)
+        self._halt_pending = False
+        self._ui_engine_ok = False
         self._build()
         self.thr = threading.Thread(target=self._poll_loop, daemon=True)
         self.thr.start()
@@ -2202,7 +2206,28 @@ class Dash(QWidget):
                           "(cek jendela engine)" % sym, RED)
 
     def _halt(self):
-        threading.Thread(target=self._halt_bg, daemon=True).start()
+        # Toggle tidak idempotent: hanya kirim satu kali ke engine aktif,
+        # jangan retry ke port lain jika respons timeout.
+        if self._halt_pending or not self.active_port or not self._ui_engine_ok:
+            return
+        self._halt_pending = True
+        self.btn_halt.setEnabled(False)
+        port = self.active_port
+        threading.Thread(target=self._halt_bg, args=(port,), daemon=True).start()
+
+    def _halt_bg(self, port):
+        try:
+            ok = bool(self.client.halt(port))
+        except Exception:
+            ok = False
+        self.sig.halt_done.emit(ok)
+
+    def _halt_done(self, ok):
+        self._halt_pending = False
+        if not ok:
+            self._set_lot_info("STATUS SISTEM BELUM PASTI — cek koneksi", AMBER)
+        # Tunggu status engine berikutnya; jangan menebak hasil toggle.
+        self.btn_halt.setEnabled(bool(self.active_port) and self._ui_engine_ok)
 
     def _try_pw(self):
         if self.client.login(self.active_port or self.ports[0],
@@ -2274,12 +2299,14 @@ class Dash(QWidget):
 
     def _on_data(self, data):
         if isinstance(data, dict) and "error" not in data:
+            self._ui_engine_ok = True
             self.snap = data
             self.need_auth = False
             self.ent_pw.setVisible(False)
             self.btn_auth.setVisible(False)
             self._apply(data)
         elif isinstance(data, dict) and data.get("error") == "auth":
+            self._main_switch_offline()
             self._chart_offline_notice("Akses chart ditolak; data terakhir")
             if not self.need_auth:
                 self.need_auth = True
@@ -2292,6 +2319,7 @@ class Dash(QWidget):
                 self.ent_pw.setVisible(True)
                 self.btn_auth.setVisible(True)
         else:
+            self._main_switch_offline()
             self._chart_offline_notice("Engine offline; data chart terakhir")
             self.led.set_col(RED)
             self.lb_status.setText(
@@ -2299,6 +2327,12 @@ class Dash(QWidget):
             self.lb_status.setStyleSheet(
                 "color:%s;font-size:10pt;font-weight:bold;background:"
                 "transparent;" % RED)
+
+    def _main_switch_offline(self):
+        self._ui_engine_ok = False
+        self.btn_halt.setEnabled(False)
+        self.btn_halt.setText("OFFLINE")
+        self.btn_halt.setToolTip("Status sistem tidak diketahui: engine offline")
 
     def _chart_offline_notice(self, message):
         top = dict(getattr(self.chart, "top", {}) or {})
@@ -2600,12 +2634,14 @@ class Dash(QWidget):
                 len(rows), s.get("version", "-")))
 
         # statusline
-        if s.get("strategy_empty"):
-            msg, c0 = "STRATEGI KOSONG — ENTRY & EXIT OTOMATIS OFF", AMBER
+        if rsk.get("manual_halt"):
+            msg, c0 = (("SISTEM OFF — STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF", AMBER)
+                       if s.get("strategy_empty") else
+                       ("MANUAL HALT — NO NEW ORDERS", RED))
+        elif s.get("strategy_empty"):
+            msg, c0 = "SISTEM ON — STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF", AMBER
         elif rsk.get("halted"):
             msg, c0 = "TRADING HALTED \u2014 DAILY LOSS LIMIT ACTIVE", RED
-        elif rsk.get("manual_halt"):
-            msg, c0 = "MANUAL HALT \u2014 NO NEW ORDERS", RED
         elif conn:
             msg, c0 = "ALL SYSTEMS OPERATIONAL [%s]" % mode, GRN
         else:
@@ -2616,11 +2652,13 @@ class Dash(QWidget):
         self._led(c0)
         # v3.95: label tombol = STATUS (bukan aksi): jalan=ON, halt=OFF
         empty = bool(s.get("strategy_empty"))
-        halted = empty or bool(rsk.get("manual_halt"))
-        self.btn_halt.setEnabled(not empty)
+        halted = bool(rsk.get("manual_halt"))
+        self.btn_halt.setEnabled(not self._halt_pending and bool(self.active_port)
+                                 and self._ui_engine_ok)
         self.btn_halt.setText("⏸ OFF" if halted else "⚡ ON")
         self.btn_halt.setToolTip(
-            "Strategi kosong: tidak ada entry atau exit otomatis" if empty else
+            ("Sistem %s. Strategi kosong: entry dan exit otomatis tetap OFF."
+             % ("OFF" if halted else "ON")) if empty else
             ("TRADING BERHENTI (MANUAL HALT) — klik untuk ON lagi"
              if halted else
              "TRADING AKTIF — klik untuk HALT (hentikan order baru)"))
@@ -2630,6 +2668,8 @@ class Dash(QWidget):
             _st = self.btn_halt.style()
             _st.unpolish(self.btn_halt)
             _st.polish(self.btn_halt)
+        if not self._ui_engine_ok:
+            self._main_switch_offline()
         # v3.96: versi di judul window (bukti update terlihat)
         _v = str(s.get("version") or "")
         if _v and getattr(self, "_vttl", "") != _v:

@@ -184,17 +184,10 @@ class CommandCenter:
         self.cfg = cfg
         self.log = log
         self.running = True
+        # v4.56: tombol utama sistem selalu mulai ON sesuai permintaan.
+        # Ini bukan izin trading: strategi S4 masih kosong dan seluruh jalur
+        # entry/exit tetap diblokir. OFF manual berlaku sampai restart.
         self.manual_halt = False
-        # v3.19: status ON/OFF trading TERSIMPAN (tetap OFF walau VPS restart)
-        try:
-            _sp = os.path.join("data", "cc_state.json")
-            if os.path.exists(_sp):
-                with open(_sp, "r", encoding="utf-8") as _f:
-                    self.manual_halt = bool(json.load(_f).get("manual_halt", False))
-                if self.manual_halt:
-                    self.log("[STATE] Trading OFF tersimpan dari sesi sebelumnya")
-        except Exception:
-            pass
         self.loop_ms = 0
         self.started = time.time()
 

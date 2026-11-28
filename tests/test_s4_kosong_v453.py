@@ -81,5 +81,5 @@ def test_bendera_ui_tidak_terlihat_aktif():
     ui = (Path(CC.__file__).parent / 'cc_qtdashboard.py').read_text(encoding='utf8')
     assert '"strategy_empty": True' in src
     assert 'trade_on = False' in src
-    assert 'STRATEGI KOSONG — ENTRY & EXIT OTOMATIS OFF' in ui
-    assert 'self.btn_halt.setEnabled(not empty)' in ui
+    assert 'STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF' in ui
+    assert 'halted = bool(rsk.get("manual_halt"))' in ui
