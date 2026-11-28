@@ -1081,6 +1081,45 @@ def make_handler(cc, password=""):
                     self._send(200, json.dumps({"ok": False,
                                                 "error": str(e)}),
                                "application/json")
+            elif self.path.startswith("/api/chart?"):
+                # v4.49 (user): candle ASLI per timeframe utk chart Qt --
+                # /api/chart?sym=XAUUSD&tf=H4  (M1..MN via copy_rates)
+                if not self._authed():
+                    self._send(401, '{"error":"auth"}', "application/json")
+                    return
+                try:
+                    q = parse_qs(self.path.split("?", 1)[1])
+                    sym = str((q.get("sym") or [""])[0]).upper()
+                    tf = str((q.get("tf") or ["M15"])[0]).upper()
+                    n = int((q.get("n") or ["120"])[0] or 120)
+                    n = max(10, min(int(n), 500))
+                    if tf not in ("M1", "M5", "M15", "M30", "H1",
+                                  "H4", "D1", "W1", "MN"):
+                        raise ValueError("tf tidak dikenal: %s" % tf)
+                    if not sym:
+                        raise ValueError("symbol kosong")
+                    br = getattr(cc, "broker", None)
+                    if br is None:
+                        raise ValueError("broker belum siap")
+                    rsym = (cc.resolved or {}).get(sym, sym)
+                    bars = br.copy_rates(rsym, tf, n)
+                    if not bars or len(bars.get("close") or []) < 2:
+                        raise ValueError("data %s %s belum tersedia"
+                                         % (sym, tf))
+                    ohlc = [[int(bars["time"][i]),
+                             float(bars["open"][i]),
+                             float(bars["high"][i]),
+                             float(bars["low"][i]),
+                             float(bars["close"][i])]
+                            for i in range(len(bars["close"]))]
+                    self._send(200, json.dumps(
+                        {"ok": True, "symbol": sym, "tf": tf,
+                         "n": len(ohlc), "ohlc": ohlc}),
+                        "application/json")
+                except Exception as e:
+                    self._send(200, json.dumps({"ok": False,
+                                                "error": str(e)}),
+                               "application/json")
             else:
                 self._send(404, "not found", "text/plain")
 

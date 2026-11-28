@@ -273,6 +273,12 @@ class EngineClient(object):
         except Exception:
             return "", 0
 
+    def chart(self, port, sym, tf, timeout=3.0):
+        """v4.49: candle ASLI per timeframe (M1..MN) dari engine."""
+        body, code = self._get(port, "/api/chart?sym=%s&tf=%s"
+                               % (sym, tf), timeout=timeout)
+        return body, code
+
     def pair_switch(self, port, sym, on):
         """v4.34: toggle switch ON/OFF per pair di engine."""
         return self._post(port, "/api/pair_switch",
@@ -921,15 +927,24 @@ class Gauge(QWidget):
     angka % di dalam ring DIHAPUS (dobel dgn verdict sebelah); icon bola
     dunia wireframe memenuhi bagian dalam ring, warna ikut skor."""
 
-    def __init__(self, dash):
+    def __init__(self, dash, size=150):
         super().__init__()
         self.dash = dash
-        self.setFixedSize(150, 150)
-        # v3.87 (user): GLOBE BERPUTAR (GlobeCyber) FULL di dalam ring;
-        # cakram solid -> garis ring/ticks tak memotong bola
-        self.gglobe = GlobeCyber(self, size=108, opacity=1.0, disk=True)
+        # v4.49 (user): gauge SCALE-AWARE -- ring, ticks, arc & globe
+        # mengikuti parameter size; dulu hard-code 150px -> saat widget
+        # dikecilkan gambar terpotong (tampil rusak).  size=150 = persis
+        # tampilan asli.
+        self.setFixedSize(size, size)
+        self._size = size
+        u = size / 150.0
+        R0 = size / 2.0 - 13.0 * u
+        pen0 = max(4.0, 10.0 * u)
+        inner = int(2 * R0 - pen0 - 6)      # diameter dalam ring bersih
+        self.gglobe = GlobeCyber(self, size=max(36, inner), opacity=1.0,
+                                 disk=True)
         self.gglobe.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.gglobe.move((150 - 108) // 2, (150 - 108) // 2)
+        g_w = self.gglobe.width()
+        self.gglobe.move((size - g_w) // 2, (size - g_w) // 2)
         self.gglobe.raise_()
 
     def paintEvent(self, _e):
@@ -937,17 +952,19 @@ class Gauge(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         sc, cc = getattr(self.dash, "g_disp", self.dash.g_sc), QColor(self.dash.g_cc)
-        cx, cy, R = 75, 75, 62
+        u = self._size / 150.0
+        cx = cy = self._size / 2.0
+        R = self._size / 2.0 - 13.0 * u
         ring = QLinearGradient(0, cy - R, 0, cy + R)
         ring.setColorAt(0.0, QColor("#3a3d58"))
         ring.setColorAt(1.0, QColor("#22243a"))
-        pen = QPen(QBrush(ring), 10)
+        pen = QPen(QBrush(ring), max(4, 10 * u))
         pen.setCapStyle(Qt.FlatCap)
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(QPointF(cx, cy), R, R)
         for a in range(0, 360, 30):
-            r1, r2 = R + 5, R + 9
+            r1, r2 = R + 4 * u, R + 8 * u
             col = cc if a <= 3.6 * max(sc, 1) - 90 else QColor("#33364e")
             p.setPen(QPen(col, 1))
             p.drawLine(QPointF(cx + r1 * math.cos(math.radians(a)),
@@ -958,7 +975,7 @@ class Gauge(QWidget):
             g = QLinearGradient(cx - R, cy - R, cx + R, cy + R)
             g.setColorAt(0.0, QColor(GOLD))
             g.setColorAt(1.0, QColor(cc))
-            p.setPen(QPen(QBrush(g), 10))
+            p.setPen(QPen(QBrush(g), max(4, 10 * u)))
             p.drawArc(QRectF(cx - R, cy - R, 2 * R, 2 * R), 90 * 16,
                       int(-3.6 * min(sc, 100)) * 16)
         # v3.87: bola dunia = child widget GlobeCyber BERPUTAR di tengah
@@ -992,10 +1009,14 @@ class Bars(QWidget):
             p.drawText(2, y0 + 8, "\u2714")
             p.setPen(QColor(DIM))
             p.drawText(16, y0 + 8, nm)
+            # v4.49 adaptif: kolom sempit -> word rata-kanan sebelum
+            # bar; bar zone mulai 58% (dulu 40%/44% = tumpang tindih)
+            wide = w >= 520
+            wx = int(w * (0.40 if wide else 0.55)) \
+                - p.fontMetrics().horizontalAdvance(word)
             p.setFont(sans(7, True)); p.setPen(c0)
-            p.drawText(int(w * 0.40) - p.fontMetrics().horizontalAdvance(word),
-                       y0 + 8, word)
-            bx0 = int(w * 0.44)
+            p.drawText(wx, y0 + 8, word)
+            bx0 = int(w * (0.44 if wide else 0.58))
             p.setPen(QPen(QColor("#20222f"), 1))
             p.setBrush(QBrush(QColor("#14141d")))
             p.drawRoundedRect(QRectF(bx0, y0 + 1, w - 34 - bx0, 10), 3, 3)
@@ -1079,7 +1100,7 @@ class Chart(QWidget):
     def __init__(self, dash):
         super().__init__()
         self.dash = dash
-        self.setMinimumHeight(116)
+        self.setMinimumHeight(280)  # v4.49 (user): chart BESAR
         self.setMouseTracking(True)
         self.mx = self.my = -1
         self.top = {}
@@ -1150,7 +1171,7 @@ class Chart(QWidget):
             p.fillRect(0, int(H * b0 / 3.0), W,
                        int(H * (b0 + 1) / 3.0) - int(H * b0 / 3.0),
                        mix("#0a0a11", BG, 0.22 * b0 / 2.0))
-        paint_rain(p, W, H - 18, 20)
+        # v4.49 (user): ANIMASI DI CHART DIHAPUS -- latar statis
         pen = QPen(QColor("#191926"), 1)
         pen.setStyle(Qt.CustomDashLine)
         pen.setDashPattern([2, 4])
@@ -1293,6 +1314,9 @@ class Dash(QWidget):
         self._sw_map = {}   # v4.34: symbol -> bool switch
         self._lot_map = {}  # v4.37: symbol -> float lot manual
         self.tab = "ALL"
+        self.tf = "M15"                    # v4.49: timeframe aktif chart
+        self._tf_key = None
+        self._tf_cache = {}
         self.tape_segs = []
         self.eq_hist = []
         self.g_sc = 0
@@ -1474,7 +1498,55 @@ class Dash(QWidget):
         rw.setLayout(right)
         mid.addWidget(rw)
 
-        # ---- 1. SCANNER ----
+        # ---- 1. CHART (BESAR, di atas) ----
+        p = Panel()
+        pl = QVBoxLayout(p)
+        pl.setContentsMargins(2, 0, 2, 2)
+        pl.setSpacing(1)
+        bar = QWidget()
+        bl2 = QHBoxLayout(bar)
+        bl2.setContentsMargins(10, 3, 10, 3)
+        bl2.setSpacing(7)
+        self.lb_chsym = QLabel("-")
+        self.lb_chsym.setFont(mono(10, True))
+        self.lb_chsym.setStyleSheet("color:%s;font-size:10pt;font-weight:"
+                                    "bold;background:transparent;" % TX)
+        bl2.addWidget(self.lb_chsym)
+        # v4.49 (user): TOOLBAR TIMEFRAME M1 s.d. 1 BULAN (MN) -- bisa
+        # diklik utk ngecek; candle ASLI dari engine /api/chart (MT5)
+        self.lb_chtf = QLabel(" M15 ")
+        self.lb_chtf.setFont(mono(7, True))
+        self.lb_chtf.setStyleSheet("color:%s;background:%s;border-radius:5px;"
+                                   "padding:1px 5px;" % (GOLD, "#1a1a28"))
+        bl2.addWidget(self.lb_chtf)
+        self._tf_btns = {}
+        for tfn in ("M1", "M5", "M15", "M30", "H1", "H4",
+                    "D1", "W1", "MN"):
+            btf = QPushButton(tfn)
+            btf.setObjectName("tabbtn")
+            btf.setCheckable(True)
+            btf.setChecked(tfn == "M15")
+            btf.setCursor(Qt.PointingHandCursor)
+            btf.clicked.connect(lambda _c=False, t0=tfn: self._set_tf(t0))
+            self._tf_btns[tfn] = btf
+            bl2.addWidget(btf)
+        bl2.addStretch(1)
+        self.lb_chpct = QLabel("")
+        self.lb_chpct.setFont(mono(9, True))
+        self.lb_chpct.setStyleSheet("font-size:9pt;font-weight:bold;"
+                                    "background:transparent;")
+        bl2.addWidget(self.lb_chpct)
+        self.lb_chpx = QLabel("-")
+        self.lb_chpx.setFont(mono(11, True))
+        self.lb_chpx.setStyleSheet("font-size:11pt;font-weight:bold;"
+                                   "background:transparent;")
+        bl2.addWidget(self.lb_chpx)
+        pl.addWidget(bar)
+        self.chart = Chart(self)
+        pl.addWidget(self.chart, 1)
+        left.addWidget(p, 1)
+
+        # ---- 2. SCANNER ----
         p = Panel()
         pl = QVBoxLayout(p)
         pl.setContentsMargins(2, 0, 2, 6)
@@ -1575,60 +1647,8 @@ class Dash(QWidget):
         pl.addLayout(lotrow)
         left.addWidget(p)
 
-        # ---- 2. CONFLUENCE ----
-        p = Panel()
-        pl = QVBoxLayout(p)
-        pl.setContentsMargins(2, 0, 2, 5)
-        pl.setSpacing(2)
-        bar = self._ptitle(pl, "STRATEGY CONFLUENCE", None)
-        self.lb_cfsym = QLabel("( - )")
-        self.lb_cfsym.setFont(mono(9, True))
-        self.lb_cfsym.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
-                                    "background:transparent;" % GOLD)
-        bar.layout().addWidget(self.lb_cfsym)
-        self.lb_age = QLabel("")
-        self.lb_age.setStyleSheet("color:#8a8fa8;font-size:8pt;font-weight:bold;padding:0 6px;")
-        bar.layout().addWidget(self.lb_age)
-        crow2 = QHBoxLayout()
-        crow2.setContentsMargins(8, 0, 8, 0)
-        crow2.setSpacing(10)
-        self.gauge = Gauge(self)
-        crow2.addWidget(self.gauge)
-        cinfo = QVBoxLayout()
-        cinfo.setSpacing(2)
-        vrow = QHBoxLayout()
-        vrow.setSpacing(14)
-        self.lb_verdict = QLabel("WAIT")
-        self.lb_verdict.setFont(mono(12, True))
-        self.lb_verdict.setStyleSheet(
-            "color:%s;background:%s;border:1px solid %s;border-radius:6px;"
-            "padding:2px 12px;" % (AMBER, PAN2, DIM2))
-        vrow.addWidget(self.lb_verdict)
-        self.lb_score = QLabel("0%")
-        self.lb_score.setFont(mono(12, True))
-        self.lb_score.setStyleSheet("color:%s;font-size:12pt;font-weight:"
-                                    "bold;background:transparent;"
-                                    % DIM2)
-        vrow.addWidget(self.lb_score)
-        self.lb_valid = QLabel("[ STAND BY ]")
-        self.lb_valid.setFont(sans(9, True))
-        self.lb_valid.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
-                                    "background:transparent;" % DIM)
-        vrow.addWidget(self.lb_valid)
-        vrow.addStretch(1)
-        cinfo.addLayout(vrow)
-        self.bars = Bars(self)
-        cinfo.addWidget(self.bars)
-        crow2.addLayout(cinfo, 1)
-        pl.addLayout(crow2)
-        # v3.91: baris ">> sniper: ..." DIHAPUS dari tampilan
-        # (mengganggu pandangan chart, permintaan user).  Alasan blokir
-        # tetap bisa dilihat di panel status & API.
-        self.lb_why = QLabel("")
-        self.lb_why.hide()
-        left.addWidget(p)
 
-        # ---- 3. POSITIONS ----
+        # ---- 4. POSITIONS ----
         p = Panel()
         pl = QVBoxLayout(p)
         pl.setContentsMargins(2, 0, 2, 6)
@@ -1655,42 +1675,64 @@ class Dash(QWidget):
         pl.addWidget(self.tvp)
         left.addWidget(p)
 
-        # ---- 4. CHART ----
-        p = Panel()
-        pl = QVBoxLayout(p)
-        pl.setContentsMargins(2, 0, 2, 2)
-        pl.setSpacing(1)
-        bar = QWidget()
-        bl2 = QHBoxLayout(bar)
-        bl2.setContentsMargins(10, 3, 10, 3)
-        bl2.setSpacing(7)
-        self.lb_chsym = QLabel("-")
-        self.lb_chsym.setFont(mono(10, True))
-        self.lb_chsym.setStyleSheet("color:%s;font-size:10pt;font-weight:"
-                                    "bold;background:transparent;" % TX)
-        bl2.addWidget(self.lb_chsym)
-        tf = QLabel(" M15 ")
-        tf.setFont(mono(7, True))
-        tf.setStyleSheet("color:%s;background:%s;border-radius:5px;"
-                         "padding:1px 5px;" % (GOLD, "#1a1a28"))
-        bl2.addWidget(tf)
-        bl2.addStretch(1)
-        self.lb_chpct = QLabel("")
-        self.lb_chpct.setFont(mono(9, True))
-        self.lb_chpct.setStyleSheet("font-size:9pt;font-weight:bold;"
-                                    "background:transparent;")
-        bl2.addWidget(self.lb_chpct)
-        self.lb_chpx = QLabel("-")
-        self.lb_chpx.setFont(mono(11, True))
-        self.lb_chpx.setStyleSheet("font-size:11pt;font-weight:bold;"
-                                   "background:transparent;")
-        bl2.addWidget(self.lb_chpx)
-        pl.addWidget(bar)
-        self.chart = Chart(self)
-        pl.addWidget(self.chart, 1)
-        left.addWidget(p, 1)
 
         # ===== KOLOM KANAN =====
+        # ---- 3. CONFLUENCE (kolom kanan, kompak) ----
+        p = Panel()
+        pl = QVBoxLayout(p)
+        pl.setContentsMargins(2, 0, 2, 5)
+        pl.setSpacing(2)
+        bar = self._ptitle(pl, "STRATEGY CONFLUENCE", None)
+        self.lb_age = QLabel("")
+        self.lb_age.setStyleSheet("color:#8a8fa8;font-size:8pt;font-weight:bold;padding:0 6px;")
+        bar.layout().addWidget(self.lb_age)
+        # v4.49 (user): simbol di baris sendiri -- kolom kanan sempit,
+        # jangan gepeng; verdict + skor rapi, valid di baris bawah
+        self.lb_cfsym = QLabel("( - )")
+        self.lb_cfsym.setFont(mono(9, True))
+        self.lb_cfsym.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
+                                    "background:transparent;" % GOLD)
+        self.lb_cfsym.setContentsMargins(8, 0, 0, 0)
+        pl.addWidget(self.lb_cfsym)
+        crow2 = QHBoxLayout()
+        crow2.setContentsMargins(8, 0, 8, 0)
+        crow2.setSpacing(10)
+        self.gauge = Gauge(self, size=84)   # kompak + UTUH (scale-aware)
+        crow2.addWidget(self.gauge, 0, Qt.AlignVCenter)
+        cinfo = QVBoxLayout()
+        cinfo.setSpacing(2)
+        vrow = QHBoxLayout()
+        vrow.setSpacing(10)
+        self.lb_verdict = QLabel("WAIT")
+        self.lb_verdict.setFont(mono(12, True))
+        self.lb_verdict.setStyleSheet(
+            "color:%s;background:%s;border:1px solid %s;border-radius:6px;"
+            "padding:2px 12px;" % (AMBER, PAN2, DIM2))
+        vrow.addWidget(self.lb_verdict)
+        self.lb_score = QLabel("0%")
+        self.lb_score.setFont(mono(12, True))
+        self.lb_score.setStyleSheet("color:%s;font-size:12pt;font-weight:"
+                                    "bold;background:transparent;"
+                                    % DIM2)
+        vrow.addWidget(self.lb_score)
+        vrow.addStretch(1)
+        cinfo.addLayout(vrow)
+        self.lb_valid = QLabel("[ STAND BY ]")
+        self.lb_valid.setFont(sans(9, True))
+        self.lb_valid.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
+                                    "background:transparent;" % DIM)
+        cinfo.addWidget(self.lb_valid)
+        self.bars = Bars(self)
+        crow2.addLayout(cinfo, 1)
+        pl.addLayout(crow2)
+        pl.addWidget(self.bars)   # v4.49: baris penuh lebar (lebih lega)
+        # v3.91: baris ">> sniper: ..." DIHAPUS dari tampilan
+        # (mengganggu pandangan chart, permintaan user).  Alasan blokir
+        # tetap bisa dilihat di panel status & API.
+        self.lb_why = QLabel("")
+        self.lb_why.hide()
+        right.addWidget(p)
+
         # EXECUTION LOG
         p = Panel()
         pl = QVBoxLayout(p)
@@ -2374,6 +2416,61 @@ class Dash(QWidget):
                     "ULANG OTOMATIS...")
                 _rbt_self_exec()
 
+    # ---- v4.49 (user): ganti timeframe chart M1..MN, candle ASLI ----
+    def _set_tf(self, tf):
+        self.tf = tf
+        self.lb_chtf.setText(" %s " % tf)
+        for t0, b0 in self._tf_btns.items():
+            b0.setChecked(t0 == tf)
+        self._apply_cf(self.snap)          # refresh segera (snapshot ada)
+
+    def _fetch_chart(self, sym, tf):
+        """Candle ASLI dari engine: /api/chart?sym=&tf= (MT5 M1..MN)."""
+        p = self.active_port
+        if not p:
+            return None
+        try:
+            body, code = self.client.chart(p, sym, tf)
+            if code != 200:
+                return None
+            j = json.loads(body)
+            if not j.get("ok"):
+                return None
+            ohlc = j.get("ohlc") or []
+            return ohlc if len(ohlc) >= 2 else None
+        except Exception:
+            return None
+
+    def _tf_refresh(self, top):
+        """Chart pakai TF aktif: M15 = data scan (gratis); TF lain =
+        fetch engine dgn cache 30 dtk (klik = ngecek candle ASLI)."""
+        if not top:
+            return
+        sym = top.get("symbol", "-")
+        if self.tf == "M15":
+            self._tf_key = None
+            self.chart.set_top(top)
+            return
+        now = time.time()
+        key = (sym, self.tf)
+        hit = self._tf_cache.get(key)
+        if hit and now - hit[1] < 30.0:
+            ohlc = hit[0]                  # cache segar (jangan spam)
+        else:
+            ohlc = self._fetch_chart(sym, self.tf)
+            if ohlc:
+                self._tf_cache[key] = (ohlc, now)
+            elif hit:
+                ohlc = hit[0]              # engine lirih -> cache lama
+            else:
+                self._tf_key = key
+                self.chart.set_top(top)    # belum ada data TF ini
+                return
+        self._tf_key = key
+        t2 = dict(top)
+        t2["ohlc"] = ohlc
+        self.chart.set_top(t2)
+
     def _apply_cf(self, s):
         rows = s.get("scanner") or []
         top = None
@@ -2430,7 +2527,7 @@ class Dash(QWidget):
         # v3.91: teks ">> ..." tidak ditampilkan lagi (permintaan user)
         self.lb_why.setText("")
         self.bars.update()
-        self.chart.set_top(top)
+        self._tf_refresh(top)
 
 
 def main():
