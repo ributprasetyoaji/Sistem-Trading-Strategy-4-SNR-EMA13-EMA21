@@ -238,7 +238,5 @@ def test_cfg_pair_banyak():
         if s in c["symbol_alternates"]:
             assert s in c["symbol_alternates"][s], s  # nama utk ikut di coba
             assert c["symbol_alternates"][s], s
-    # pagar spread pair volatil baru
-    so = c["spread_overrides"]
-    assert so.get("SOLUSD") == 2500 and so.get("XRPUSD") == 2500 \
-        and so.get("LTCUSD") == 2500 and so.get("XPTUSD") == 1500
+    # v4.53: parameter pagar spread lama dihapus bersama strategi.
+    assert "spread_overrides" not in c

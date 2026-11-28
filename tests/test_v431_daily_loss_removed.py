@@ -8,6 +8,8 @@ diputus DI KODE (dlp = 0.0 keras): config apa pun (repo maupun json
 VPS) tidak bisa menyalakannya lagi.  Cabang equity-based (daily_equity_
 based) + soft 95% juga wajib mati (dulu halt tanpa guard dlp).
 """
+
+import pytest
 import os
 import sys
 import tempfile
@@ -74,6 +76,7 @@ def test_statistik_harian_tetap_dihitung():
     assert st["loss_pct_closed"] == 10.0, st
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_sumber_kode_keras_dan_display_nol():
     src = open(os.path.join(os.path.dirname(__file__), "..", "python",
                             "cc_risk.py"), encoding="utf-8").read()

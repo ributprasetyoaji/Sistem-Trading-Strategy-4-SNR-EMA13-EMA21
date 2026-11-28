@@ -2535,7 +2535,9 @@ class Dash(QWidget):
                 len(rows), s.get("version", "-")))
 
         # statusline
-        if rsk.get("halted"):
+        if s.get("strategy_empty"):
+            msg, c0 = "STRATEGI KOSONG — ENTRY & EXIT OTOMATIS OFF", AMBER
+        elif rsk.get("halted"):
             msg, c0 = "TRADING HALTED \u2014 DAILY LOSS LIMIT ACTIVE", RED
         elif rsk.get("manual_halt"):
             msg, c0 = "MANUAL HALT \u2014 NO NEW ORDERS", RED
@@ -2548,12 +2550,15 @@ class Dash(QWidget):
                                      "bold;background:transparent;" % c0)
         self._led(c0)
         # v3.95: label tombol = STATUS (bukan aksi): jalan=ON, halt=OFF
-        halted = bool(rsk.get("manual_halt"))
+        empty = bool(s.get("strategy_empty"))
+        halted = empty or bool(rsk.get("manual_halt"))
+        self.btn_halt.setEnabled(not empty)
         self.btn_halt.setText("⏸ OFF" if halted else "⚡ ON")
         self.btn_halt.setToolTip(
-            "TRADING BERHENTI (MANUAL HALT) — klik untuk ON lagi"
-            if halted else
-            "TRADING AKTIF — klik untuk HALT (hentikan order baru)")
+            "Strategi kosong: tidak ada entry atau exit otomatis" if empty else
+            ("TRADING BERHENTI (MANUAL HALT) — klik untuk ON lagi"
+             if halted else
+             "TRADING AKTIF — klik untuk HALT (hentikan order baru)"))
         if halted != getattr(self, "_halt_state", None):
             self._halt_state = halted
             self.btn_halt.setProperty("hstate", "off" if halted else "on")

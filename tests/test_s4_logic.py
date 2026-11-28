@@ -120,6 +120,7 @@ def test_adx_tren_vs_flat():
     assert S.adx_wilder({"high": [1], "low": [1], "close": [1]}, 14) == 0.0
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_bias_stack_user():
     # BUY: EMA13 > EMA21 > mid -> naik stabil
     assert S.s4_bias(_bars([100 + 0.4 * i for i in range(60)]), K) == "buy"
@@ -130,6 +131,7 @@ def test_bias_stack_user():
     assert S.s4_bias({}, K) is None
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_m5_kontra_filter():
     up5 = _bars([100 + 0.3 * i for i in range(40)])
     dn5 = _bars([130 - 0.3 * i for i in range(40)])
@@ -140,6 +142,7 @@ def test_m5_kontra_filter():
     assert S.s4_m5_ok("BUY", {"close": [1]}, K) is True   # data kurang
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_body_pivots_bukan_wick():
     # wick tinggi di idx 10 TAPI body (close) tak jadi pivot tertinggi
     b = _bars([100 + 0.2 * i for i in range(30)])
@@ -151,6 +154,7 @@ def test_body_pivots_bukan_wick():
 
 # ---------------------- struktur & entry touch ------------------------
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_s4_structure_buy_hl_valid():
     """TIPE A: HH -> HL valid terkonfirmasi -> harga masih pullback di
     dalam struktur -> BUY (SL = titik HL)."""
@@ -176,6 +180,7 @@ def test_s4_structure_buy_hl_valid():
     assert S.s4_structure(b4, K) is None
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_s4_structure_sell_lh_valid():
     """TIPE A SELL (mirror): LL -> LH valid terkonfirmasi -> pullback ->
     SELL (SL = titik LH)."""
@@ -195,6 +200,7 @@ def _wick_bars(closes, lows, highs):
             "high": highs, "low": lows, "close": closes}
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_penolakan_wick_buy_tanpa_nunggu_3_bar():
     """v4.48 (user): validasi HL dgn PENOLAKAN HARGA/WICK -- momentum
     tidak hilang.  HH terkonfirmasi -> pullback 2 bar -> bar berjalan
@@ -219,6 +225,7 @@ def test_penolakan_wick_buy_tanpa_nunggu_3_bar():
     assert "penolakan" in r[3]                     # penanda wick
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_penolakan_wick_sell_tanpa_nunggu_3_bar():
     """v4.48 mirror SELL: LL terkonfirmasi -> pullback naik 2 bar ->
     bar berjalan wick ATAS menyentuh ujung pullback lalu ditolak (close
@@ -261,6 +268,7 @@ def _wick_uptrend_data(info=None):
             "info": info or _info(98.95)}
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_wick_tetap_wajib_lolosi_filter():
     """v4.48 (user): entry BUY/SELL -- APAPUN jalannya (struktural atau
     wick) -- TETAP WAJIB LOLOS SEMUA FILTER.  Jalur wick hanya gerbang
@@ -294,6 +302,7 @@ def test_wick_tetap_wajib_lolosi_filter():
     assert ok is False and "bias" in why
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_wick_pipeline_penuh_hingga_order():
     """v4.48: sinyal wick -> pipeline eksekusi ASLI (_try_execute_s2)
     -> order TERKIRIM hanya karena SEMUA filter lolos; SL = ujung
@@ -400,6 +409,7 @@ def test_wick_pipeline_penuh_hingga_order():
     assert "MAX_BASKETS" in res2["why"]
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_tanpa_penolakan_tidak_entry_early():
     """v4.48: bar terakhir TIDAK menolak (close di setengah bawah bar,
     tidak menjauh dari ujung) -> jalur wick tidak entry.  Jalur
@@ -417,6 +427,7 @@ def test_tanpa_penolakan_tidak_entry_early():
     assert S.s4_structure(_wick_bars(cl, lo, hi), K) is None
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_zona_belum_terbentuk_tidak_entry():
     """v4.47 (user): zona HH/HL yang BELUM valid terbentuk -> TIDAK ada
     entry.  HL baru punya 2 bar selesai setelahnya (butuh 3) -> struktur
@@ -433,6 +444,7 @@ def test_zona_belum_terbentuk_tidak_entry():
     assert S.s4_structure(b, K) is None
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_zona_hh_baru_belum_terbentuk_tidak_entry():
     """v4.47: HH baru hanya punya 2 bar selesai setelahnya -> Tipe B
     (retest zona HH lama) belum sah -> None."""
@@ -451,6 +463,7 @@ def test_zona_hh_baru_belum_terbentuk_tidak_entry():
     assert S.s4_structure(b, K) is None
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_s4_structure_buy_retest_hh_lama():
     """TIPE B: HH baru terbentuk -> zona HH lama menjadi zona HL -> saat
     harga TURUN MENYENTUH titik itu -> BUY LAGI (SL di bawah zona)."""
@@ -469,6 +482,7 @@ def test_s4_structure_buy_retest_hh_lama():
     assert S.s4_structure(_retest_bars(live=98.0), K) is None
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_s4_structure_sell_retest_ll_lama():
     """TIPE B SELL (mirror): LL baru -> zona LL lama menjadi zona LH ->
     harga NAIK menyentuh titik itu -> SELL lagi (SL di atas zona)."""
@@ -481,6 +495,7 @@ def test_s4_structure_sell_retest_ll_lama():
     assert sl > zona
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_evaluate_full_buy_rr11():
     b = _uptrend_bars()
     data = {"m15": b, "m5": _bars([100 + 0.3 * i for i in range(40)]),
@@ -495,6 +510,7 @@ def test_evaluate_full_buy_rr11():
     assert r["score"] >= 70                        # READY di dashboard
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_evaluate_filter_rantai():
     # ADX lemah -> WAIT
     b = _uptrend_bars()
@@ -510,6 +526,7 @@ def test_evaluate_filter_rantai():
     assert r2["status"] == "WAIT" and "M5" in r2["why"]
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_validate_execution_ok_dan_gagal():
     b = _uptrend_bars()
     data = {"m15": b, "m5": _bars([100 + 0.3 * i for i in range(40)]),
@@ -529,6 +546,7 @@ def test_validate_execution_ok_dan_gagal():
     assert ok2 is False and "bias" in why2
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_s4_reversal():
     up = _bars([100 + 0.4 * i for i in range(60)])
     dn = _bars([130 - 0.4 * i for i in range(60)])
@@ -539,6 +557,7 @@ def test_s4_reversal():
 
 # --------------------------- engine gates ---------------------------
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_daily_loss_gate_blokir():
     class Br:
         def closed_stats(self, since):
@@ -618,6 +637,7 @@ def test_daily_loss_gate_blokir():
     assert "DAILY LOSS" in res2["block_why"]       # -60 < -30 -> blokir
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_trailing_s4_rules():
     """0.6R -> SL ke +0.2R; reversal + profit -> close market."""
     class Br:

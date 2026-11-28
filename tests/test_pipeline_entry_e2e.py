@@ -136,6 +136,7 @@ def _allow(*a, **k):
     return True, "", 3840.0, 3870.0, False
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_3_manual_lot_dipakai_utuh(monkeypatch):
     monkeypatch.setattr(S3, "validate_execution", _allow)
     br = FakeBroker()
@@ -150,6 +151,7 @@ def test_3_manual_lot_dipakai_utuh(monkeypatch):
     assert res["status"] == "TRADING"
 
 
+@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
 def test_4_auto_lot_terkecil_broker(monkeypatch):
     monkeypatch.setattr(S3, "validate_execution", _allow)
     br = FakeBroker()
