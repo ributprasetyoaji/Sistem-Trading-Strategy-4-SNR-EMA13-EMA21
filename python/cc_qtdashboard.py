@@ -1207,6 +1207,10 @@ class Chart(QWidget):
         ema8 = _ema_series(srcv, 8) if higher else None
         ema120 = _ema_series(srcv, 120) if higher else None
         bbm, bbu, bbl = _bb_series(srcv, 20, 2.1)
+        # v4.51 (user): BB kedua -- periode 20, SELISIH 3.000, semua TF
+        # (middle-nya = garis sama dgn BB 20/2.1 karena period & sumber
+        # sama; yang baru terlihat = pita upper/lower lebih LEBAR)
+        bbm3, bbu3, bbl3 = _bb_series(srcv, 20, 3.0)
         lo = min(min(float(k[3]) for k in ohlc), 1e18)
         hi = max(max(float(k[2]) for k in ohlc), -1e18)
         for val in (top.get("sl"), top.get("tp")):
@@ -1217,7 +1221,8 @@ class Chart(QWidget):
                     hi = max(hi, v)
             except (TypeError, ValueError):
                 pass
-        for s0 in (ema13, ema21, ema8, ema120, bbm, bbu, bbl):
+        for s0 in (ema13, ema21, ema8, ema120, bbm, bbu, bbl,
+                   bbu3, bbl3):
             if not s0:
                 continue
             for v in s0:
@@ -1313,6 +1318,9 @@ class Chart(QWidget):
         _poly(bbm, CY, 1, dashed=True)          # BB middle BIRU putus-putus
         _poly(bbu, _BB_L_C, 1)                  # BB upper abu-abu tipis
         _poly(bbl, _BB_L_C, 1)                  # BB lower abu-abu tipis
+        _poly(bbm3, CY, 1, dashed=True)         # v4.51 BB(20,3.0) middle
+        _poly(bbu3, _BB_L_C, 1)                 #   upper abu tipis (lebar)
+        _poly(bbl3, _BB_L_C, 1)                 #   lower abu tipis (lebar)
         if ema13 is not None:
             _poly(ema13, GRN, 1)                # EMA13 HIJAU (M1-M30)
         _poly(ema21, _EMA21_C, 1)               # EMA21 ORANGE (semua TF)

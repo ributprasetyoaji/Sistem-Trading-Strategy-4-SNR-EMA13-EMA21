@@ -163,3 +163,33 @@ def test_engine_endpoint_chart_masih_auth():
     cc = open(os.path.join(PYDIR, "cc_dashboard.py"), encoding="utf-8").read()
     i = cc.index("/api/chart?")
     assert "if not self._authed()" in cc[i:i + 400]
+
+
+def test_v51_bb_300_ditambahkan():
+    """v4.51 (user): BB kedua periode 20 selisih 3.000 di HL/2, semua
+    TF, middle biru putus-putus + upper/lower abu tipis (pita lebih
+    lebar dari 2.1)."""
+    src = open(os.path.join(PYDIR, "cc_qtdashboard.py"),
+               encoding="utf-8").read()
+    tree = ast.parse(src)
+    seg = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == "Chart":
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.FunctionDef) and \
+                        sub.name == "paintEvent":
+                    seg = ast.get_source_segment(src, sub)
+    assert seg, "paintEvent Chart hilang"
+    assert "_bb_series(srcv, 20, 3.0)" in seg        # parameter 3.0
+    assert "_poly(bbm3, CY, 1, dashed=True)" in seg  # middle biru dash
+    assert "_poly(bbu3, _BB_L_C, 1)" in seg          # upper abu tipis
+    assert "_poly(bbl3, _BB_L_C, 1)" in seg          # lower abu tipis
+    assert "bbu3, bbl3" in seg                        # range memuat pita 3.0
+    # matematis: middle 3.0 == middle 2.1 (period & sumber sama)
+    vals = [float(i % 17) + (i % 5) * 0.3 for i in range(60)]
+    m1, u1, l1 = Q._bb_series(vals, 20, 2.1)
+    m3, u3, l3 = Q._bb_series(vals, 20, 3.0)
+    assert m1[19:] == m3[19:]                        # middle identik
+    assert u3[39] > u1[39] and l3[39] < l1[39]       # pita 3.0 lebih lebar
+    assert abs((u3[39] - m3[39]) / (u1[39] - m1[39]) -
+               (3.0 / 2.1)) < 1e-9                   # rasio deviasi tepat
