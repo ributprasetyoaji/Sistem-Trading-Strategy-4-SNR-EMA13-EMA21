@@ -193,3 +193,49 @@ def test_v51_bb_300_ditambahkan():
     assert u3[39] > u1[39] and l3[39] < l1[39]       # pita 3.0 lebih lebar
     assert abs((u3[39] - m3[39]) / (u1[39] - m1[39]) -
                (3.0 / 2.1)) < 1e-9                   # rasio deviasi tepat
+
+
+def test_v52_zoom_in_out():
+    """v4.52 (user): chart bisa ZOOM IN / ZOOM OUT -- scroll mouse +
+    tombol +/-/FIT di header; minimal 10 candle; indikator tetap
+    dihitung dari data penuh (EMA/BB kontinu), hanya jendela dislice."""
+    src = open(os.path.join(PYDIR, "cc_qtdashboard.py"),
+               encoding="utf-8").read()
+    assert "self.zoom = 1.0" in src
+    assert "def wheelEvent" in src and "def _zoom_step" in src
+    assert "min(12.0, max(1.0" in src            # clamp zoom 1..12x
+    assert "max(10, min(n_full" in src           # minimal 10 candle
+    # indikator dihitung SEBELUM slice (kontinu), slice hanya jendela
+    assert src.index("srcv = _hl2(ohlc)") < \
+        src.index("ohlc = ohlc[-vis:]")
+    assert '("FIT", 0)' in src and "self.chart._zoom_step" in src
+    assert "self.chart.zoom = 1.0" in src        # ganti TF = reset
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    app.setStyleSheet(Q.QSS)
+    d = Q.Dash.__new__(Q.Dash)
+    d.tf = "M15"
+    d.chart = _FakeChart()
+    c = Q.Chart(_MiniDash())
+    assert c.zoom == 1.0
+    c._zoom_step(1)
+    assert abs(c.zoom - 1.25) < 1e-9             # in 1.25x per langkah
+    for _ in range(30):
+        c._zoom_step(1)
+    assert c.zoom == 12.0                        # clamp maksimum
+    c._zoom_step(-1)
+    assert c.zoom < 12.0
+    for _ in range(40):
+        c._zoom_step(-1)
+    assert c.zoom == 1.0                         # clamp minimum (fit)
+    c._zoom_step(1)
+    c._zoom_step(0)
+    assert c.zoom == 1.0                         # FIT
+    # render zoomed tidak crash + data penuh tetap tersimpan di top
+    c.resize(800, 300)
+    c.set_top({"symbol": "X", "price": 100.0, "digits": 2,
+               "ohlc": _mk_ohlc(60)})
+    c.zoom = 6.0                                 # -> 10 candle terlihat
+    c.grab()
+    assert len(c.top["ohlc"]) == 60              # data tak dipotong

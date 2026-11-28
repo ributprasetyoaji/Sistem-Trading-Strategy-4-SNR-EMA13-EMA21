@@ -1152,12 +1152,29 @@ class Chart(QWidget):
         self.setMouseTracking(True)
         self.mx = self.my = -1
         self.top = {}
+        self.zoom = 1.0             # v4.52 (user): 1.0 = lihat semua
 
     def set_top(self, top):
         self.top = top or {}
         d = self.dash
         d.lb_chsym.setText(self.top.get("symbol", "-"))
         self.update()
+
+    # ---- v4.52 (user): ZOOM IN / ZOOM OUT ----
+    def _zoom_step(self, dir0):
+        """dir0 +1 = zoom IN (candle membesar), -1 = zoom OUT,
+        0 = FIT (lihat semua).  Clamp: minimal 10 candle terlihat."""
+        if dir0 == 0:
+            self.zoom = 1.0
+        else:
+            self.zoom = min(12.0, max(1.0, self.zoom *
+                                      (1.25 if dir0 > 0 else 1.0 / 1.25)))
+        self.update()
+
+    def wheelEvent(self, e):
+        d0 = e.angleDelta().y()
+        if d0:
+            self._zoom_step(1 if d0 > 0 else -1)
 
     def mouseMoveEvent(self, e):
         self.mx, self.my = e.position().x(), e.position().y()
@@ -1211,6 +1228,38 @@ class Chart(QWidget):
         # (middle-nya = garis sama dgn BB 20/2.1 karena period & sumber
         # sama; yang baru terlihat = pita upper/lower lebih LEBAR)
         bbm3, bbu3, bbl3 = _bb_series(srcv, 20, 3.0)
+        # ---- v4.52 (user): ZOOM -- tampilkan hanya 'vis' candle
+        # TERAKHIR.  Indikator tetap dihitung dari SEMUA data di atas
+        # (EMA/BB kontinu), hanya jendela tampil yang dislice.
+        n_full = len(ohlc)
+        vis = max(10, min(n_full, int(round(n_full / self.zoom))))
+        if vis < n_full:
+            ohlc = ohlc[-vis:]
+        ema13 = ema13[-vis:] if ema13 else ema13
+        ema21 = ema21[-vis:] if ema21 else ema21
+        ema8 = ema8[-vis:] if ema8 else ema8
+        ema120 = ema120[-vis:] if ema120 else ema120
+        bbm = bbm[-vis:] if bbm else bbm
+        bbu = bbu[-vis:] if bbu else bbu
+        bbl = bbl[-vis:] if bbl else bbl
+        bbm3 = bbm3[-vis:] if bbm3 else bbm3
+        bbu3 = bbu3[-vis:] if bbu3 else bbu3
+        bbl3 = bbl3[-vis:] if bbl3 else bbl3
+        # label % & harga terakhir ikut jendela yang terlihat
+        try:
+            last = float(ohlc[-1][4])
+            first = float(ohlc[0][4])
+            chg = (last - first) / first * 100 if first else 0.0
+        except (IndexError, TypeError, ValueError, ZeroDivisionError):
+            last, chg = 0.0, 0.0
+        dcol = QColor(GRN if chg >= 0 else RED)
+        d.lb_chpx.setText(fmt(last, digits))
+        d.lb_chpx.setStyleSheet("color:%s;font-size:11pt;font-weight:bold;"
+                                "background:transparent;" % dcol.name())
+        d.lb_chpct.setText(("\u25b2 +" if chg >= 0 else "\u25bc ")
+                           + "%.2f%%" % chg)
+        d.lb_chpct.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
+                                 "background:transparent;" % dcol.name())
         lo = min(min(float(k[3]) for k in ohlc), 1e18)
         hi = max(max(float(k[2]) for k in ohlc), -1e18)
         for val in (top.get("sl"), top.get("tp")):
@@ -1634,6 +1683,16 @@ class Dash(QWidget):
             btf.clicked.connect(lambda _c=False, t0=tfn: self._set_tf(t0))
             self._tf_btns[tfn] = btf
             bl2.addWidget(btf)
+        # v4.52 (user): ZOOM IN / ZOOM OUT / FIT di header chart
+        for lab, dz in (("+", 1), ("-", -1), ("FIT", 0)):
+            bz = QPushButton(lab)
+            bz.setObjectName("tabbtn")
+            bz.setCursor(Qt.PointingHandCursor)
+            bz.setToolTip("Zoom in/out chart (atau scroll mouse di chart);"
+                          " FIT = lihat semua")
+            bz.clicked.connect(
+                lambda _c=False, z0=dz: self.chart._zoom_step(z0))
+            bl2.addWidget(bz)
         bl2.addStretch(1)
         self.lb_chpct = QLabel("")
         self.lb_chpct.setFont(mono(9, True))
@@ -2526,6 +2585,7 @@ class Dash(QWidget):
         self.lb_chtf.setText(" %s " % tf)
         for t0, b0 in self._tf_btns.items():
             b0.setChecked(t0 == tf)
+        self.chart.zoom = 1.0              # v4.52: ganti TF = fit semua
         self._apply_cf(self.snap)          # refresh segera (snapshot ada)
 
     def _fetch_chart(self, sym, tf):
