@@ -19,7 +19,8 @@
 
 - Intent close news pada simulasi dipertahankan sejak T−30 sampai sebelum T+30, supaya reconnect sesudah waktu news tetapi masih dalam periode blokir tidak langsung melupakan penutupan posisi terdampak. Tes memastikan posisi manual tidak ditutup. Ini bukan bukti close broker, dan pemulihan setelah periode tersebut masih perlu dirancang.
 - Kalkulator rencana trailing mensyaratkan informasi freeze level dan menolak rencana modifikasi jika stop berada di area freeze; tetap memerlukan verifikasi aturan broker dan hasil modifikasi MT5.
-- Suite lokal: **543 passed, 2 skipped**; simulasi trace tetap `allow_live=False`. Tes sintetis bukan bukti order benar-benar dapat dieksekusi di MT5 demo.
+- Tambahan pemeriksaan request demo tanpa transaksi menghitung estimasi risiko dan margin melalui API MT5 serta mencoba `order_check`; ini baru diuji pada stub MT5 dan belum terhubung engine. `order_check` lulus bukan order berhasil atau bukti SL terpasang.
+- Suite lokal: **562 passed, 2 skipped**; simulasi trace tetap `allow_live=False`. Tes sintetis bukan bukti order benar-benar dapat dieksekusi di MT5 demo.
 
 ## Urutan sebelum bisa diklaim siap entry demo
 
