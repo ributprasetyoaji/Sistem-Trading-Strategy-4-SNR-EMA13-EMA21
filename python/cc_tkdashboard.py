@@ -274,9 +274,8 @@ class EngineClient(object):
                           {"symbol": sym, "on": bool(on)})
 
     def pair_lot(self, port, sym, lot):
-        """v4.37: set lot manual per pair (0 = AUTO)."""
-        return self._post(port, "/api/pair_lot",
-                          {"symbol": sym, "lot": float(lot)})
+        """Kompatibilitas: parameter lot tidak tersedia."""
+        return "", 0
 
     def status(self, port):
         body, code = self._get(port, "/api/status")
@@ -876,15 +875,6 @@ class Dash(object):
                              daemon=True).start()
         elif col == "#11" and iid:
             return  # parameter lot belum tersedia pada strategi kosong
-
-    def _lot_bg(self, sym, lot):
-        for p in self._post_ports():
-            try:
-                body, code = self.client.pair_lot(p, sym, lot)
-                if code == 200:
-                    return
-            except Exception:
-                pass
 
     def _post_ports(self):
         """Perintah hanya ke engine S4 yang telah diidentifikasi."""

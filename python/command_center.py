@@ -323,14 +323,6 @@ class CommandCenter:
                        if s.startswith(("XAU", "XAG", "XPT"))) or "-"
         self.emit_log("INFO", "PAIR AKTIF %d | crypto: %s | gold/silver: %s"
                       % (len(self.resolved), _cr, _mt))
-        if self.broker.is_sim and self.cfg.get("sim_force_signals", True):
-            if not self.s2_on:
-                self.broker.seed_demo_positions()
-                self.emit_log("INFO", "Posisi demo di-seed untuk tampilan simulasi")
-            else:
-                self.emit_log("INFO", "posisi demo TIDAK di-seed (slot pair "
-                              "dipakai sinyal asli engine)")
-
     def _resolve_symbols(self):
         self.resolved = {}
         for want in self.wants:
@@ -867,11 +859,7 @@ class CommandCenter:
         return True
 
     def _want_of(self, sym):
-        """Peta symbol broker (mis. XAUUSDm) -> nama want (XAUUSD).
-
-        State S2 (trail/cooldown) disimpan per nama want; posisi broker
-        memakai nama symbol broker. Tanpa peta ini trailing S2 tidak jalan
-        di broker bersuffix (bug audit)."""
+        """Peta nama broker ke nama pair untuk tampilan."""
         for w, s in (self.resolved or {}).items():
             if s == sym:
                 return w

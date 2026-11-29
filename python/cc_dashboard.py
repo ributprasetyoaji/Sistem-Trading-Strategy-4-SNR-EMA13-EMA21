@@ -1209,25 +1209,12 @@ def make_handler(cc, password=""):
                                                 "error": str(e)}),
                                "application/json")
             elif self.path == "/api/pair_lot":
-                # v4.37 (user): lot manual per pair -- lot<=0 = AUTO
                 if not self._authed():
                     self._send(401, '{"error":"auth"}', "application/json")
                     return
-                try:
-                    n = int(self.headers.get("Content-Length", 0) or 0)
-                    b = json.loads(self.rfile.read(n).decode("utf-8",
-                                                             "ignore") or "{}")
-                    sym = str(b.get("symbol") or "").upper()
-                    if not sym:
-                        raise ValueError("symbol kosong")
-                    lot = cc.set_pair_lot(sym, b.get("lot", 0))
-                    self._send(200, json.dumps(
-                        {"ok": True, "symbol": sym, "lot": lot}),
-                        "application/json")
-                except Exception as e:
-                    self._send(400, json.dumps({"ok": False,
-                                                "error": str(e)}),
-                               "application/json")
+                self._send(400, json.dumps({"ok": False,
+                    "error": "Parameter lot belum tersedia: strategi kosong"}),
+                    "application/json")
             else:
                 self._send(404, "not found", "text/plain")
 

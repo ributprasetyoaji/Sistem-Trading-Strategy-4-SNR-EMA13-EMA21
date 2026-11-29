@@ -293,9 +293,8 @@ class EngineClient(object):
                           {"symbol": sym, "on": bool(on)})
 
     def pair_lot(self, port, sym, lot):
-        """v4.37: set lot manual per pair (0 = AUTO)."""
-        return self._post(port, "/api/pair_lot",
-                          {"symbol": sym, "lot": float(lot)})
+        """Kompatibilitas: parameter lot tidak tersedia."""
+        return "", 0
 
     def pairs_reset(self, port):
         """v4.42: matikan SEMUA switch pair."""
@@ -2525,25 +2524,7 @@ class Dash(QWidget):
         self.cmb_syms.blockSignals(False)
 
     def _apply_lot(self):
-        """v4.38 (user): tombol ISI LOT di panel -- selalu bisa dipakai."""
-        sym = str(self.cmb_syms.currentText() or "").strip().upper()
-        if not sym:
-            self._set_lot_info("PILIH PAIR DULU", RED)
-            return
-        txt = str(self.ent_lot.text() or "").strip().replace(",", ".")
-        try:
-            lot = float(txt) if txt else 0.0
-        except ValueError:
-            self._set_lot_info("ANGKA TIDAK VALID", RED)
-            return
-        if lot < 0:
-            lot = 0.0
-        self._set_lot_info("MENGIRIM %s = %s ..."
-                           % (sym, ("%g" % lot) if lot > 0 else "AUTO"),
-                           "#f0b429")
-        self.sel_sym = sym
-        threading.Thread(target=self._lot_bg, args=(sym, lot),
-                         daemon=True).start()
+        self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
 
     def _all_off(self):
         """v4.42 (user): matikan SEMUA switch -- perbaiki state tersimpan
@@ -2580,20 +2561,6 @@ class Dash(QWidget):
 
     def _edit_lot(self, sym, cur, btn=None):
         self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
-
-    def _lot_bg(self, sym, lot):
-        for p in self._post_ports():
-            try:
-                body, code = self.client.pair_lot(p, sym, lot)
-                if code == 200:
-                    self.sig.lot.emit(
-                        "%s = %s TERSIMPAN" % (sym, ("%g" % lot) if lot > 0
-                                               else "AUTO"), GRN)
-                    return
-            except Exception:
-                pass
-        self.sig.lot.emit("GAGAL %s -- engine tidak merespons "
-                          "(cek jendela engine)" % sym, RED)
 
     def _open_settings(self):
         self._tg_generation += 1

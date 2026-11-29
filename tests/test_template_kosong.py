@@ -20,15 +20,6 @@ def test_evaluate_wait_pada_data_netral():
     assert r["exec"] is None
 
 
-@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
-def test_s2_cfg_parameter_user():
-    k = S.s2_cfg({})
-    assert k["ema_fast"] == 13 and k["ema_slow"] == 21
-    assert k["bb_period"] == 25 and k["bb_dev"] == 2.1
-    assert k["adx_period"] == 14 and k["adx_min"] == 20.0
-    assert k["tp_rr"] == 1.0 and k["be_r"] == 0.6 and k["be_lock_r"] == 0.2
-    k2 = S.s2_cfg({"s3": {"adx_min": 25.0}})
-    assert k2["adx_min"] == 25.0                    # config menang
 
 
 def test_validate_execution_memblokir_semua():
@@ -48,37 +39,10 @@ def test_tidak_ada_satu_pun_logika_filter_s3():
         assert not hasattr(S, gone), f"{gone} masih ada!"
 
 
-@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
-def test_alat_netral_dan_infra_tersedia():
-    for need in ("evaluate", "_result", "s2_cfg", "validate_execution",
-                 "adx_wilder", "s4_bias", "s4_m5_ok", "s4_structure",
-                 "s4_reversal", "body_pivots", "sma_at",
-                 "ema_at", "ema_series", "atr_at", "swings", "merge_bars",
-                 "Strategy2State", "ATRTrail", "tp_ladder_decision",
-                 "journal", "journal_exit", "hist_paged", "hist_years",
-                 "session_of", "data_quality", "spread_limit",
-                 "pip_entry_plan"):
-        assert hasattr(S, need), f"{need} hilang!"
 
 
-@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
-def test_config_parameter_s3_dari_user():
-    s3 = DEFAULTS.get("s3") or {}
-    assert s3.get("ema_fast") == 13 and s3.get("bb_period") == 25
-    assert s3.get("daily_loss_usd") == 30.0
-    assert s3.get("daily_loss_idr") == 540000.0
-    assert DEFAULTS.get("tp2_rr") == 1.0            # RR 1:1 penuh
-    assert DEFAULTS.get("tp1_close_pct") == 100.0
 
 
-@pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")
-def test_engine_selalu_evaluasi_template_dan_log_kosong():
-    src = open(os.path.join(os.path.dirname(__file__), "..", "python",
-                            "command_center.py"), encoding="utf-8").read()
-    assert "self.s2_on = True" in src          # selalu evaluasi
-    assert "SNR BODY + EMA STACK aktif" in src # log startup v4.44
-    assert "MAX DAILY LOSS" in src             # gate daily loss
-    assert "s4_exit" in src                    # cabang trailing S4
 
 
 def test_state_dan_trailing_lama_tidak_ada():

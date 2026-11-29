@@ -558,9 +558,7 @@ class MT5Broker:
                 "balance": a.balance, "equity": a.equity, "margin": a.margin}
 
     def positions(self) -> list:
-        """v3.26: posisi BOT + posisi MANUAL user (magic 0) — semua sistem
-        pelindung (trailing/MTRAIL/basket/smart exit) mengelola keduanya.
-        Posisi EA lain (magic beda) tetap tidak disentuh."""
+        """Baca posisi untuk tampilan; tidak mengelola atau mengubahnya."""
         manage = bool(self.cfg.get("manage_manual_positions", True))
         bot_magic = self.cfg.get("magic")
         out = []
@@ -828,11 +826,7 @@ for _n in ("connect", "reconnect", "resolve_symbol", "_select",
 
 
 def include_position(pmagic, bot_magic, manage_manual=True):
-    """v3.26: putuskan apakah posisi dikelola CC.
-    -> (dikelola?, manual?)
-    - magic bot  -> dikelola (bukan manual)
-    - magic 0    -> entry MANUAL user -> dikelola bila manage_manual_positions
-    - magic lain -> posisi EA lama -> JANGAN disentuh"""
+    """Seleksi posisi untuk tampilan; ini bukan pengelolaan posisi."""
     if pmagic == bot_magic:
         return True, False
     if manage_manual and pmagic == 0:
