@@ -29,6 +29,13 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 - Setelah branch pengembangan tersedia pada komputer Windows yang menjalankan MT5 dan paket Python `MetaTrader5`, contoh pemeriksaan: `python python/cc_s4_mt5_demo_preflight.py XAUUSD 0.01`. Gunakan nama simbol broker persis; untuk USTEC volume 0,01 bisa ditolak bila minimum broker lebih tinggi. Jangan bagikan login, password atau token.
 - Screenshot terbaru pengguna menampilkan v4.76, pesan entry dan exit OFF dan balance/equity Rp5.000.000. Angka tersebut belum membuktikan eksekusi atau memastikan sumbernya tanpa pemeriksaan langsung. `main` dan VPS belum diubah.
 
+## Latihan state machine order bergaya MT5 — fake-only
+
+- `cc_s4_fake_mt5_execution.py` menerima **hanya kelas FakeMT5 internal**, tidak menerima adaptor MT5 sungguhan. Siklus menghubungkan kandidat shadow ke reservasi jurnal, simulasi fill, pemeriksaan tiket/lot/SL/TP dan konfirmasi posisi palsu. Ini belum menjadi jalur order MT5.
+- Uji timeout setelah fill palsu, hasil kosong/ditolak, SL hilang dan partial fill: journal tetap status tidak pasti dan siklus berikutnya, termasuk setelah restart journal, tidak mengirim ulang. Tidak ada rekonsiliasi broker sungguhan atau pemulihan otomatis.
+- Uji dua slot dan dua thread pada satu objek fake, posisi manual tetap utuh, trailing fake dan close news fake meski pair OFF/daily loss. Lock hanya berlaku dalam satu objek/proses fake, bukan jaminan multiproses atau broker.
+- Pengujian menggunakan data sintetis, SQLite sementara, harga fiktif dan berita fiktif; belum dijalankan di terminal Windows atau akun demo pengguna. `main` tetap OFF.
+
 ## Siklus terpadu MT5 demo secara shadow
 
 `python/cc_s4_mt5_shadow_cycle.py` menghubungkan snapshot demo, journal WIP, ledger, lot draft, jadwal, pembacaan H1/M5/M1, evaluator S4, seleksi kandidat dan `order_check` dalam satu siklus **tanpa order**. Pengujian menggunakan API MT5 palsu dan data sintetis. Sinyal yang lolos masih bukan izin entry; `entry_enabled=False`, `order_sent=False` dan `allow_live=False`. Siklus belum dipanggil command center dan tidak mengelola posisi, trailing atau close news. Ledger dalam siklus dapat menulis baseline/latch; snapshot MT5 tidak atomik, dan ownership journal masih berbasis uji, bukan bukti broker. Belum diuji terminal Windows atau akun demo pengguna.
@@ -60,7 +67,7 @@ Akun dan seluruh posisi berikut adalah fiktif:
 4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
 5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
 
-Pengujian lengkap terakhir: **570 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+Pengujian lengkap terakhir: **583 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
 
 ## Masih wajib sebelum otomatis bisa diaktifkan
 

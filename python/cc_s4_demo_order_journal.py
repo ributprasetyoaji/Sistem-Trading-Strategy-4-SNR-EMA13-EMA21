@@ -161,3 +161,23 @@ class DemoJournal:
             return self._result(False,str(e) if isinstance(e,ValueError) else 'JOURNAL_INVALID')
         finally:
             if con:con.close()
+
+    def confirm_closed_fake(self, signal, positions):
+        """FAKE ONLY: record that a previously journaled fake ticket is absent.
+
+        Not sufficient evidence for a real broker close. No recovery from
+        attempted/unknown orders is performed here.
+        """
+        con=None
+        try:
+            snap,_=_snapshot(positions);con=self._connect()
+            row=con.execute('SELECT state,ticket FROM intents WHERE signal=?',(signal,)).fetchone()
+            if row is None or row[0]!='OPEN' or type(row[1]) is not int or row[1] in snap:
+                raise ValueError('PENUTUPAN_FAKE_TIDAK_TERVERIFIKASI')
+            con.execute("UPDATE intents SET state='CLOSED' WHERE signal=?",(signal,))
+            con.commit();return self._result(True,'CLOSED_FAKE_SAJA')
+        except (ValueError,TypeError,sqlite3.Error,OSError,OverflowError) as e:
+            if con:con.rollback()
+            return self._result(False,str(e) if isinstance(e,ValueError) else 'JOURNAL_INVALID')
+        finally:
+            if con:con.close()
