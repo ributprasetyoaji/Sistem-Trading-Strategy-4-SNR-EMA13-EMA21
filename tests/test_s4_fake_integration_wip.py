@@ -20,7 +20,7 @@ def inputs(symbols):
         h,m5,m1=samples('SELL')
         out[sym]={'currencies':['USD'],'pair_enabled':True,'lot':'0.01','h1':h,'m5':m5,'m1':m1,
           'spec':{'lot_min':'0.01','lot_max':'100','lot_step':'0.01','tick_size':'0.01','tick_value':'18000',
-                  'bid':'100','ask':'100.02','point':'0.01','stops_points':10,'cost_estimate':'1260'}}
+                  'bid':'100','ask':'100.02','point':'0.01','stops_points':10,'freeze_points':0,'cost_estimate':'1260'}}
     return out
 
 def ctx(symbols):return dict(now=NOW,server='Demo',login='123',currency='IDR',equity=5_000_000,connected=True,schedule=schedule(symbols),news_coverage_confirmed=True,pairs=inputs(symbols))
@@ -182,3 +182,14 @@ def test_qt_schedules_lot_to_fake_entry_then_news_close(tmp_path,monkeypatch):
   assert len(r['news_closed'])==1 and not b.positions() and not r['allow_live']
  finally:
   d.close();srv.shutdown();srv.server_close();th.join()
+
+
+def test_fake_news_reconnect_after_event_still_closes_only_owned(tmp_path):
+ b=FakeBroker();s=FakeSession(b,DailyLedger.bootstrap_new(tmp_path/'risk.sqlite'));c=ctx(['XAUUSDm'])
+ r=s.cycle(**c);assert len(r['opened'])==1;b.seed_other('XAUUSDm')
+ when=datetime.fromtimestamp(NOW+60,WIB)
+ event={'date':when.strftime('%Y-%m-%d'),'time':when.strftime('%H:%M'),'currency':'USD','title':'FIKTIF'}
+ c.update(now=NOW+120,schedule=schedule(['XAUUSDm'],[event]));c['pairs']['XAUUSDm']['pair_enabled']=False
+ r=s.cycle(**c)
+ assert len(r['news_closed'])==1 and len(b.positions())==1 and b.positions()[0]['owner']=='MANUAL_FAKE'
+ assert not r['allow_live']

@@ -7,7 +7,7 @@ import cc_s4_stop_planning as S
 
 def gold(side='BUY',**changes):
     data=dict(currency='USD',side=side,lot='0.01',lot_min='0.01',lot_max='100',lot_step='0.01',
-      tick_size='0.01',tick_value='1',bid='2000.00',ask='2000.20',point='0.01',stops_points=10,cost_estimate='0.07')
+      tick_size='0.01',tick_value='1',bid='2000.00',ask='2000.20',point='0.01',stops_points=10,freeze_points=0,cost_estimate='0.07')
     data.update(changes);return data
 
 
@@ -52,3 +52,20 @@ def test_previous_trailing_target_preserved_when_profit_falls():
     d=gold(bid='2020',ask='2020.2')
     r=S.trailing_sl_plan(**d,entry='2000',existing_sl='1985',floating_profit=1,previous_target=15)
     assert r['ok'] and r['target']==Decimal(15) and r['sl']==Decimal('2015.07')
+
+
+def test_freeze_level_requires_known_valid_and_blocks_too_close_modify():
+    d=gold(bid='2020',ask='2020.2',freeze_points=900)
+    assert not S.trailing_sl_plan(**d,entry='2000',existing_sl='1985',floating_profit=15)['ok']
+    d['freeze_points']=0
+    assert S.trailing_sl_plan(**d,entry='2000',existing_sl='1985',floating_profit=15)['modify']
+    d['freeze_points']=None
+    assert not S.initial_sl_plan(**d)['ok']
+    assert not S.trailing_sl_plan(**d,entry='2000',existing_sl='1985',floating_profit=15)['ok']
+
+
+def test_stop_inside_freeze_level_blocks_otherwise_valid_modify():
+    d=gold(bid='2020',ask='2020.2',freeze_points=100)
+    assert not S.trailing_sl_plan(**d,entry='2000',existing_sl='2019.5',floating_profit='23.34')['ok']
+    d['freeze_points']=0
+    assert S.trailing_sl_plan(**d,entry='2000',existing_sl='2019.5',floating_profit='23.34')['modify']

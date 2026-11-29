@@ -48,7 +48,7 @@ def inspect_guards(prepared, now):
         # memunculkan close intent meski cakupan sekitar waktu tidak lengkap.
         # Tidak ada close broker di modul paper ini.
         ccys=set(n['currencies'])
-        close_known=any(e['currency'] in ccys and e['time']-1800 <= now <= e['time'] for e in n['events'])
+        close_known=any(e['currency'] in ccys and e['time']-1800 <= now < e['time']+1800 for e in n['events'])
         return {'allow_entry':news['allow_entry'] and weekend['allow_entry'],
                 'close_s4_affected':close_known,
                 'reason':news['reason'] if not news['allow_entry'] else weekend['reason'],

@@ -90,7 +90,9 @@ def news_check(now, coverage_start, coverage_end, events, currencies):
             if currency.upper() in ccys:
                 normalized.append(when)
         block = any(t - 3600 <= now < t + 1800 for t in normalized)
-        close = any(t - 1800 <= now <= t for t in normalized)
+        # Jika terminal reconnect setelah news, tetap minta close selama
+        # periode entry diblokir; jangan menyentuh posisi di luar S4.
+        close = any(t - 1800 <= now < t + 1800 for t in normalized)
         return {'allow_entry': not block, 'close_s4_affected': close,
                 'reason': 'NEWS_BLOCK' if block else 'NEWS_CLEAR'}
     except (ValueError, TypeError, OverflowError):

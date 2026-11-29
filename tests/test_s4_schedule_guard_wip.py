@@ -52,3 +52,12 @@ def test_known_news_close_even_if_coverage_window_incomplete():
  p=G.prepare_schedule(s,'XAUUSDm',['USD'],news_coverage_confirmed=True)
  r=G.inspect_guards(p,ts('2026-05-31T23:40:00+07:00'))
  assert not r['allow_entry'] and r['close_s4_affected'] and not r['allow_live']
+
+
+def test_news_close_intent_survives_reconnect_after_event_until_block_end():
+ p=G.prepare_schedule(snapshot(),'XAUUSDm',['USD'],news_coverage_confirmed=True)
+ at=lambda v:G.inspect_guards(p,ts('2026-06-10T'+v+'+07:00'))
+ assert at('13:29:59')['close_s4_affected']
+ assert at('13:30:00')['close_s4_affected']
+ assert at('13:59:59')['close_s4_affected']
+ assert not at('14:00:00')['close_s4_affected']
