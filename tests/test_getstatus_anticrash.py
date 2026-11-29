@@ -31,11 +31,8 @@ def test_get_status_jalur_off_tanpa_cabang_normal():
                encoding="utf-8").read()
     assert 'if res.get("status") == "OFF":' in src
     assert "scanner.append(dict(res))" in src
-    # cabang normal get_status kini pakai .get (tahan row bentuk apapun)
-    assert 'res.get("regime_dir", "-")' in src
-    assert 'res.get("side", "-")' in src
+    # Scanner strategi lama telah dihapus; cabang S2 hanya baca field aman.
     assert 'res.get("sl_price", 0.0)' in src
-    assert 'res.get("tp_price", 0.0)' in src
     # tidak ada lagi akses langsung di confluence
     assert 'top["components_buy"][' not in src
     assert 'top["components_sell"][' not in src

@@ -27,20 +27,17 @@ def test_pair_off_saat_boot_walau_config_lama_minta_on(tmp_path,monkeypatch):
     assert not c.pair_on('XAUUSD') and json.loads(Path('data/pair_switch.json').read_text())=={}
 
 
-def test_market_guard_exception_fail_closed(tmp_path,monkeypatch):
+def test_market_guard_compat_fail_closed(tmp_path,monkeypatch):
     monkeypatch.chdir(tmp_path);c=C.CommandCenter(CFG.CCConfig(),log=lambda *_:None)
-    def fail(*a,**k):raise RuntimeError()
-    monkeypatch.setattr(C.market_guard,'entry_blocked',fail)
-    row={};assert c._market_guard_block('XAUUSD',row) and row['status']=='BLOCKED'
+    row={};assert c._market_guard_block("XAUUSD",row) and row["status"]=="BLOCKED"
 
 
-def test_mt4_mutation_timeout_tidak_dikirim_ulang(tmp_path):
+def test_mt4_perintah_mutasi_diblokir_sebelum_berkas(tmp_path):
     for action in ('ORDER','CLOSE','MODIFY'):
         folder=tmp_path/action;folder.mkdir();b=B.MT4Broker({'mt4_files_dir':str(folder),'mt4_timeout':.15})
-        start=time.monotonic()
         try:b._cmd(action,'test');assert False
-        except B.BridgeError as e:assert 'STATUS TIDAK PASTI' in str(e)
-        assert b._seq==1 and time.monotonic()-start<.7
+        except B.BridgeError as e:assert 'dinonaktifkan' in str(e)
+        assert b._seq==0 and not list(folder.iterdir())
 
 
 def test_mt4_tidak_menerima_ping_tanpa_akun(tmp_path,monkeypatch):

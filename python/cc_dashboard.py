@@ -649,13 +649,7 @@ function card(ic,t,v,sub,color,cls,acc){return '<div class="card '+(acc||'')+'">
 '<span class="ci">'+ic+'</span>'+t+
 '</div><div class="v num '+(cls||'')+'" style="color:'+(color||'')+'">'+v+
 '</div><div class="s">'+(sub||'')+'</div></div>';}
-function wordFor(key,side,v){const bull=side==='BUY';
-if(key==='liquidity')return v>=55?'Sweep':'None';
-if(key==='trend')return v>=55?(bull?'Uptrend':'Downtrend'):(bull?'Downtrend':'Uptrend');
-if(key==='momentum')return v>=55?'Strong':'Weak';
-if(key==='volume')return v>=55?'Confirmed':'Outside';
-if(key==='structure')return v>=55?(bull?'Bullish':'Bearish'):(bull?'Bearish':'Bullish');
-return v>=55?(bull?'Bullish':'Bearish'):(bull?'Bearish':'Bullish');}
+function wordFor(key,side,v){return '-';}
 function statusHTML(r){if(r.status==='SNIPER_WAIT')return '<span class="st st-SNIPER_WAIT">WAIT</span>';
 return '<span class="st st-'+r.status+'">'+r.status+'</span>';}
 function renderCF(s){const top=(SEL&&s.scanner.find(r=>r.symbol===SEL))||
@@ -798,7 +792,7 @@ $('cards').innerHTML=[
       'Peak: '+mn(m.day_peak,K),'var(--red)','','a-dd'),
  card('¤','KOMISI/FEE ['+(m.account_model||'?')+']','-'+rp(m.commission_today||0)+' <small>'+K+'</small>',
       'Fee & Swap','','','a-kom'),
- card('▣','OPEN POSITIONS',s.positions.length+' / 5',
+ card('▣','OPEN POSITIONS',s.positions.length,
       (m.floating>=0?'+':'-')+rp(m.floating)+' '+K+' Float','var(--cy)',
       fl('fl',m.floating),'a-op')
 ].join('');
@@ -824,7 +818,7 @@ return '<tr data-sym="'+r.symbol+'" class="'+(SEL===r.symbol?'sel':'')+'">'+
  '<td><button class="swbtn'+(r.sw?' on':' off')+'" data-sw="'+r.symbol+
  '">'+(r.sw?'ON':'OFF')+'</button></td>'+
 '<td><button class="lotbtn'+(r.lot>0?'':' auto')+'" data-lot="'+r.symbol+
-'">'+(r.lot>0?r.lot:'AUTO')+'</button></td></tr>';}).join('')||
+'">'+(r.lot>0?r.lot:'-')+'</button></td></tr>';}).join('')||
  '<tr><td colspan="11" style="text-align:center;color:var(--dim2)">[ tidak ada pair di kategori ini ]</td></tr>';
 document.querySelectorAll('#scan tr').forEach(tr=>tr.onclick=()=>{
  if(tr.dataset.sym){SEL=tr.dataset.sym;renderCF(s);}});
@@ -834,19 +828,7 @@ var sym=b.dataset.sw,on=b.textContent!=='ON';
 fetch('api/pair_switch',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({symbol:sym,on:on})}).then(function(){tick();})
 .catch(function(){});};});
-document.querySelectorAll('#scan .lotbtn').forEach(function(b){b.onclick=function(ev){
-ev.preventDefault();ev.stopPropagation();
-var sym=b.dataset.lot;
-var cur=(typeof b.dataset.cur!=='undefined'&&b.dataset.cur!=='')?b.dataset.cur:'0';
-var v=prompt('LOT untuk '+sym+' (0/kosong = AUTO = lot terkecil pair):',cur);
-if(v===null)return;
-v=parseFloat(String(v).replace(',','.'));
-if(isNaN(v)||v<0)return;
-b.textContent=v>0? v : 'AUTO';
-b.className='lotbtn'+(v>0?'':' auto');
-fetch('api/pair_lot',{method:'POST',headers:{'Content-Type':'application/json'},
-body:JSON.stringify({symbol:sym,lot:v})}).then(function(){tick();})
-.catch(function(){});};});
+// Parameter lot belum tersedia saat strategi kosong.
 renderCF(s);
 $('npos').textContent=s.positions.length;
 $('pos').innerHTML=s.positions.map((p,i)=>{const pt=p.point||0;

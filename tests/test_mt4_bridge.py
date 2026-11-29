@@ -135,13 +135,11 @@ def test_mt4_rates_symbolinfo_positions(tmpdir):
     assert abs(bot[0]["pl"] - 12.50) < 0.01
 
 
-def test_mt4_order_send_ok_and_fail(tmpdir):
+def test_mt4_order_send_diblokir_saat_strategi_kosong(tmpdir):
     ea, br = _make(tmpdir)
     assert br.connect()
     r = br.order_send("EURUSD", "SELL", 0.05, 1.105, 1.095)
-    assert r.ok and r.ticket == 333
-    r2 = br.order_send("BADSYM", "BUY", 0.05, 0, 0)
-    assert not r2.ok and "margin" in r2.comment
+    assert not r.ok and "dinonaktifkan" in r.comment
 
 
 def test_mt4_closed_stats_filter_hari(tmpdir):

@@ -112,6 +112,7 @@ K = S.s2_cfg({})
 
 # -------------------------- indikator & bias --------------------------
 
+@pytest.mark.skip(reason="v4.73: ADX strategi lama dihapus")
 def test_adx_tren_vs_flat():
     flat = _bars([100.0] * 60)
     up = _bars([100 + i * 0.5 for i in range(60)])

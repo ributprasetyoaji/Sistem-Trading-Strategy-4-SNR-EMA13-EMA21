@@ -53,7 +53,6 @@ from cc_broker import (MT5Broker, SimulationBroker, MT4Broker,
 from cc_risk import RiskGuard                         # noqa: E402
 import cc_scanner                                     # noqa: E402
 import cc_strategy3 as cc_strategy2                   # noqa: E402  (S3 TEMPLATE)
-import market_guard                                   # noqa: E402
 import github_hist                                    # noqa: E402
 from cc_telegram_s4 import Telegram                  # noqa: E402
 
@@ -125,31 +124,6 @@ def _load_pair_sw():
     return {}
 
 
-def _pair_lot_path():
-    return os.path.join("data", "pair_lot.json")
-
-
-def _load_pair_lot():
-    """v4.37: lot MANUAL per pair (persisten). {} / 0 = AUTO (kalkulasi
-    risiko); nilai > 0 = lot tetap dari user untuk pair itu."""
-    try:
-        with open(_pair_lot_path(), encoding="utf-8") as f:
-            d = json.load(f)
-        if isinstance(d, dict):
-            out = {}
-            for k, v in d.items():
-                try:
-                    fv = float(v)
-                except (TypeError, ValueError):
-                    continue
-                if fv > 0:
-                    out[str(k).upper()] = fv
-            return out
-    except Exception:
-        pass
-    return {}
-
-
 def _spark_from_bars(bars, n=60):
     """v4.41: candle utk chart dari bars mentah (format sama dgn
     spark_ohlc strategy: [(t,o,h,l,c),...]) -- chart TETAP HIDUP walau
@@ -167,16 +141,6 @@ def _spark_from_bars(bars, n=60):
                 for i in range(max(0, k - int(n)), k)]
     except Exception:
         return []
-
-
-def _min_lot(info):
-    """v4.42 (user): lot TERKECIL pair = volume_min broker (fallback
-    0.01).  Mode AUTO (tanpa lot manual) memakai ini."""
-    try:
-        vm = float((info or {}).get("volume_min", 0) or 0)
-    except (TypeError, ValueError):
-        vm = 0.0
-    return vm if vm > 0 else 0.01
 
 
 def _off_row(want, data=None):
@@ -241,7 +205,7 @@ class CommandCenter:
                          "dibersihkan (%s)" % ", ".join(_sisa))
             except Exception as _e:
                 self.log("WARN", "start bersih gagal: %s" % _e)
-        self.pair_lot = _load_pair_lot()  # v4.37: lot manual per pair
+        self.pair_lot = {}  # lot lama tidak dibaca dari disk
         _on = sorted(self.pair_sw.keys())
         self.log("INFO", "SWITCH PAIR: %d ON dari %d (default OFF)" %
                  (len(_on), len(getattr(self, "wants", []) or [])))
@@ -252,16 +216,13 @@ class CommandCenter:
         self._scan_last_ok = 0.0     # scan terakhir yang berhasil
         self._reconnect_ts = 0.0     # anti-spam reconnect (2 mnt)
         self._stale_alert_ts = 0.0   # anti-spam TG bengong (10 mnt)
-        self._tpmode_warned = False  # v4.20 guard tangga 1x per run
         self.candidates = {}   # want -> {'t','side','score'}: sinyal M15 yang
                                #   MASIH BERLAKU; M1 menahan sampai momen pas
-        # ---- STRATEGY 2 (port EA v6.05): state pending HOLD + ATR trail ----
         # S4 (user): template KOSONG -> selalu dievaluasi (selalu WAIT)
         # sampai user mengisi logic entry baru di cc_strategy3.py.
         self.s2_on = True
         self.s2k = cc_strategy2.s2_cfg(self.cfg) if self.s2_on else {}
-        self.s2state = cc_strategy2.Strategy2State(
-            os.path.join("data", "s3_state.json"))
+        self.s2state = None  # tidak membaca state strategi lama
         # v3.81 RIWAYAT DALAM (blueprint s.3): cache bar lama per pair
         self._s3_hist = {}
         self._s3_hist_ts = {}
@@ -760,7 +721,7 @@ class CommandCenter:
         out = {"m15": m15, "m5": m5, "m1": m1, "delta": delta,
                "info": info, "point": info.get("point") if info else None}
         if self.s2_on:
-            # WPR 6 TF (H4,H1,M30,M15,M5,M1) + ADX/ATR M5 -- cc_strategy2
+            # Riwayat dan timeframe untuk tampilan chart.
             out["m30"] = b.copy_rates(sym, "M30", 100)
             out["h1"] = b.copy_rates(sym, "H1", 100)
             out["h4"] = b.copy_rates(sym, "H4", 60)
@@ -812,39 +773,8 @@ class CommandCenter:
         self.emit_log("INFO", "SEMUA SWITCH DIMATIKAN (%d pair)" % n)
         return n
 
-    def pair_lot_of(self, want):
-        """v4.37: lot manual utk pair ini -- 0/None = AUTO."""
-        try:
-            v = float(self.pair_lot.get(str(want or "").upper(), 0) or 0)
-        except (TypeError, ValueError):
-            return 0.0
-        return v if v > 0 else 0.0
-
     def set_pair_lot(self, want, lot):
-        """v4.37 (user): isi lot manual per pair. lot<=0 = AUTO lagi.
-        Persist di data/pair_lot.json (dilindungi robocopy /XF)."""
-        want = str(want or "").upper()
-        try:
-            lot = float(lot)
-        except (TypeError, ValueError):
-            lot = 0.0
-        if lot > 0:
-            lot = max(0.01, min(lot, 500.0))
-            self.pair_lot[want] = lot
-        else:
-            lot = 0.0
-            self.pair_lot.pop(want, None)
-        try:
-            os.makedirs("data", exist_ok=True)
-            _tmp = _pair_lot_path() + ".tmp"
-            with open(_tmp, "w", encoding="utf-8") as _f:
-                json.dump(self.pair_lot, _f)
-            os.replace(_tmp, _pair_lot_path())
-            self.emit_log("INFO", "LOT %s = %s"
-                          % (want, ("%.2f MANUAL" % lot) if lot else "AUTO"))
-        except Exception as e:
-            self.emit_log("WARN", "pair_lot save gagal: %s" % e)
-        return lot
+        raise ValueError("Parameter lot belum tersedia: strategi kosong")
 
     def scan_all(self):
         n_ok = 0
@@ -879,31 +809,11 @@ class CommandCenter:
                     self.scan[want] = _off_row(want, data)
                     self.candidates.pop(want, None)
                     continue
-                if self.s2_on:
-                    # STRATEGY 2: momentum M1 -> MTF WPR 6TF -> presisi ->
-                    # HOLD tunggu close M5 (cc_strategy2.evaluate)
-                    res = cc_strategy2.evaluate(want, data, self.s2k,
-                                                self.s2state)
-                    res["info"] = data["info"]
-                    res["ohlc"] = res.pop("spark_ohlc", [])
-                    res.setdefault("regime", "MOMENTUM")
-                    res.setdefault("regime_dir", "")
-                    self.scan[want] = res
-                    if res.get("exec"):
-                        # M5 konfirmasi sudah close -> kandidat eksekusi
-                        self.candidates[want] = {
-                            "t": time.time(), "born": time.time(),
-                            "side": res["exec"]["sig"],
-                            "score": float(res.get("score", 0)),
-                            "s2_exec": True}
-                    else:
-                        self.candidates.pop(want, None)
-                    continue
-                res = cc_scanner.analyze(want, data, self.cfg)
-                if res:
-                    res["info"] = data["info"]
-                    res["ohlc"] = res.pop("spark_ohlc", [])
-                    self.scan[want] = res
+                res = cc_strategy2.evaluate(want, data, {}, None)
+                res["info"] = data["info"]
+                res["ohlc"] = res.pop("spark_ohlc", [])
+                self.scan[want] = res
+                self.candidates.pop(want, None)
             except Exception as e:
                 self.emit_log("WARN", "scan %s error: %s" % (want, e))
         # v4.19 WATCHDOG SCAN: SEMUA pair tanpa data = sesi MT5 bermasalah
@@ -951,24 +861,10 @@ class CommandCenter:
         return CommandCenter.try_execute(self, res, positions)
 
     def _market_guard_block(self, want, res):
-        """v3.86 MARKET GUARD (permintaan user, KETIGA strategy): SKIP
-        entry 1 jam sebelum PENUTUPAN akhir pekan (auto AKTIF LAGI saat
-        pembukaan) + SKIP semua entry 30 mnt sebelum daily ROLLOVER/
-        market break (cegah entry nyangkut).  Pair 24/7 (kripto) bebas
-        guard akhir pekan.  Reason: SKIP_SESSION / SKIP_ROLLOVER."""
-        try:
-            blk, _code, why = market_guard.entry_blocked(
-                want, self.cfg.get("market_guard") or {})
-        except Exception:
-            res["status"] = "BLOCKED"
-            res["block_why"] = "MARKET GUARD TIDAK TERSEDIA"
-            self.emit_log("PROTECT", "%s market guard tidak tersedia" % want)
-            return True
-        if blk:
-            res["status"] = "BLOCKED"
-            res["block_why"] = why
-            self.emit_log("PROTECT", "%s %s" % (want, why))
-        return blk
+        # Kompatibilitas: tanpa filter pasar, selalu tutup entry.
+        res["status"] = "BLOCKED"
+        res["block_why"] = "Strategi kosong: entry nonaktif"
+        return True
 
     def _want_of(self, sym):
         """Peta symbol broker (mis. XAUUSDm) -> nama want (XAUUSD).
@@ -1127,7 +1023,7 @@ class CommandCenter:
                     "symbol": want, "price": res["price"],
                     "digits": info.get("digits", 2),
                     "spread": info.get("spread_points", 0),
-                    "regime": "MOMENTUM",
+                    "regime": "-",
                     "signal": res.get("side") or "-",
                     "score": mtf_fin,
                     "trend_pct": mtf_fin,
@@ -1142,38 +1038,6 @@ class CommandCenter:
                     "ohlc": res.get("ohlc", [])[-60:],
                 })
                 continue
-            if has_pos:
-                status = "TRADING"
-            elif res.get("status") == "SNIPER_WAIT":
-                status = "SNIPER_WAIT"
-            elif res.get("status") == "BLOCKED":
-                status = "BLOCKED"
-            elif res["score"] >= self.cfg.get("min_score", 70):
-                status = "READY"
-            else:
-                status = "WAIT"
-            scanner.append({
-                "symbol": want, "price": res["price"],
-                "digits": info.get("digits", 2),
-                "spread": info.get("spread_points", 0),
-                "regime": str(res.get("regime", "-")) +
-                          ("" if res.get("regime_dir", "-") == "-"
-                           else " " + str(res.get("regime_dir", "-"))),
-                "signal": res.get("side", "-")
-                          if res.get("score", 0) >=
-                          self.cfg.get("min_score", 70) * 0.85 else "-",
-                "score": res["score"], "trend_pct": res["components"].get("trend", 50),
-                "status": status,
-                "sniper_why": res.get("sniper_why", ""),
-                "block_why": res.get("block_why", ""),
-                "sl": res.get("sl_price", 0.0),
-                "tp": res.get("tp_price", 0.0),
-                "sl_points": int(res.get("sl_points", 0)),
-                "components": res.get("components", {}),
-                "components_buy": res["components_buy"],
-                "components_sell": res["components_sell"],
-                "ohlc": res.get("ohlc", [])[-60:],
-            })
         scanner.sort(key=lambda r: -r["score"])
 
         top = next((r for r in scanner
@@ -1265,9 +1129,7 @@ class CommandCenter:
                      "trade_on": trade_on},
             "scanner": [dict(r0,
                              sw=self.pair_on(r0.get("symbol")),
-                             lot=float(self.pair_lot.get(
-                                 str(r0.get("symbol", "")).upper(),
-                                 0) or 0))
+                             lot=0.0)
                         for r0 in scanner],
             "confluence": confluence,
             "positions": [{"ticket": p["ticket"], "symbol": p["symbol"],
@@ -1371,48 +1233,19 @@ class CommandCenter:
                 self.candidates.clear()
 
                 positions = self.broker.positions()
-                # deteksi posisi tertutup -> catat ke pelindung (cooldown/streak)
+                # deteksi posisi tertutup -> catat statistik streak saja
                 try:
                     for t in self.broker.closed_trades_since(self._last_close_ts):
                         if t["time"] > self._last_close_ts:
                             self._last_close_ts = t["time"]
                             self.risk.note_closed(t["symbol"], t["pl"], now=t["time"])
-                            if self.s2_on:
-                                # S2: cooldown exit 10 mnt + lepas baseline
-                                # trail (key = nama want, bukan symbol broker)
-                                w2 = self._want_of(t["symbol"])
-                                # S3 JOURNAL (blueprint s.41): close yang
-                                # DILAKUKAN BROKER (SL kena) tetap dicatat
-                                # dgn kode exit + R/MAE/MFE dari baseline
-                                try:
-                                    _tr3 = self.s2state.get_trail(w2)
-                                    if _tr3 is not None:
-                                        cc_strategy2.journal_exit(
-                                            os.path.join(
-                                                "data", "s3_journal.jsonl"),
-                                            w2, _tr3,
-                                            pl_money=float(t.get("pl", 0.0)
-                                                           or 0.0),
-                                            lot=float(t.get("lot", 0.0)
-                                                      or 0.0))
-                                        self.emit_log(
-                                            "CLOSE", "%s %s | R %.2f "
-                                            "(MAE %.2f MFE %.2f)"
-                                            % (w2, _tr3.phase,
-                                               _tr3.floor, _tr3.mae,
-                                               _tr3.mfe))
-                                except Exception:
-                                    pass
-                                self.s2state.del_trail(w2)
-                                self.s2state.save()
                             self.emit_log("CLOSE", "%s ditutup P/L %+.2f (%s) | streak L%d"
                                           % (t["symbol"], t["pl"],
                                              "WIN" if t["pl"] > 0 else "LOSS",
                                              self.risk.consec_losses))
                 except Exception:
                     pass
-                # trailing BE + v3.21: MTRAIL profit-bersih (start 2 USD ->
-                # kunci 1 USD, geser tiap +1 USD); kurs di-cache 60 dtk
+                # Kurs untuk tampilan statistik.
                 now_t = time.time()
                 if now_t - self._rate_ts > 60:
                     self._rate_ccy, self._rate_val = self.account_usd_rate()

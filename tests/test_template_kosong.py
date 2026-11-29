@@ -81,16 +81,9 @@ def test_engine_selalu_evaluasi_template_dan_log_kosong():
     assert "s4_exit" in src                    # cabang trailing S4
 
 
-def test_state_infra_tetap_jalan(tmp_path):
-    st = S.Strategy2State(os.path.join(str(tmp_path), "s3_state.json"))
-    tr = S.ATRTrail("BTCUSD", 1, 2500.0, 10.0)   # trail valid utk state
-    st.set_trail("BTCUSD", tr)
-    assert st.get_trail("BTCUSD") is not None
-    st.set_cooldown("BTCUSD", minutes=5)
-    assert st.cooldown_until("BTCUSD") > 0
-    st.del_trail("BTCUSD")          # trail dihapus dgn del_trail
-    assert st.get_trail("BTCUSD") is None
-    st.clear("BTCUSD")              # clear = state sinyal/pending
+def test_state_dan_trailing_lama_tidak_ada():
+    assert not hasattr(S, "Strategy2State")
+    assert not hasattr(S, "ATRTrail")
 
 
 def test_merge_bars_infra_tetap_jalan():

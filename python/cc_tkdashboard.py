@@ -103,15 +103,8 @@ def col_for(v):
 
 
 def word_for(key, side, v):
-    bull = side == "BUY"
-    if key == "liquidity": return "Sweep" if v >= 55 else "None"
-    if key == "trend":
-        return ("Uptrend" if bull else "Downtrend") if v >= 55 else \
-               ("Downtrend" if bull else "Uptrend")
-    if key == "momentum": return "Strong" if v >= 55 else "Weak"
-    if key == "volume": return "Confirmed" if v >= 55 else "Outside"
-    return ("Bullish" if bull else "Bearish") if v >= 55 else \
-           ("Bearish" if bull else "Bullish")
+    # Tidak menampilkan bias atau sinyal dari parameter strategi lama.
+    return "-"
 
 
 CF_NAMES = [("structure", "MARKET STRUCTURE"), ("liquidity", "LIQUIDITY (SMC)"),
@@ -882,26 +875,7 @@ class Dash(object):
             threading.Thread(target=self._sw_bg, args=(iid, not cur),
                              daemon=True).start()
         elif col == "#11" and iid:
-            # v4.37 (user): kolom LOT -> dialog isi lot manual
-            cur = float(self._lot_map.get(iid, 0) or 0)
-            v = simpledialog.askstring(
-                "LOT " + str(iid),
-                "Isi lot MANUAL untuk %s (0/kosong = AUTO):" % str(iid),
-                initialvalue=("%.2f" % cur) if cur else "0",
-                parent=self.root)
-            if v is None:
-                return
-            try:
-                fv = float(str(v).strip().replace(",", "."))
-            except ValueError:
-                return
-            self._lot_map[iid] = fv
-            try:
-                self.tv.set(iid, "lot", ("%g" % fv) if fv > 0 else "AUTO")
-            except Exception:
-                pass
-            threading.Thread(target=self._lot_bg, args=(iid, fv),
-                             daemon=True).start()
+            return  # parameter lot belum tersedia pada strategi kosong
 
     def _lot_bg(self, sym, lot):
         for p in self._post_ports():
@@ -1117,7 +1091,7 @@ class Dash(object):
               if m.get("comm_mode") == "KOMISI" else
               ("Akun SPREAD - tanpa komisi"
                if m.get("comm_mode") == "SPREAD" else "menunggu deal..."))),
-            (str(npos) + " / 5", CY,
+            (str(npos), CY,
              ("+" if float(m.get("floating", 0)) >= 0 else "-")
              + rp(m.get("floating")) + " " + ccy + " Float"),
         ]
@@ -1151,7 +1125,7 @@ class Dash(object):
             self._sw_map[r.get("symbol")] = bool(r.get("sw"))
             ulot = float(r.get("lot") or 0.0)
             self._lot_map[r.get("symbol")] = ulot
-            lotv = ("%g" % ulot) if ulot > 0 else "AUTO"
+            lotv = ("%g" % ulot) if ulot > 0 else "-"
             self.tv.insert("", "end", iid=r.get("symbol"), values=(
                 "%02d" % i, r.get("symbol"), fmt(r.get("price"),
                                                  r.get("digits", 2)),

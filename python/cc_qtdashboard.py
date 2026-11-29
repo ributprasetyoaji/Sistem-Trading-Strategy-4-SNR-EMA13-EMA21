@@ -137,15 +137,8 @@ def col_for(v):
 
 
 def word_for(key, side, v):
-    bull = side == "BUY"
-    if key == "liquidity": return "Sweep" if v >= 55 else "None"
-    if key == "trend":
-        return ("Uptrend" if bull else "Downtrend") if v >= 55 else \
-               ("Downtrend" if bull else "Uptrend")
-    if key == "momentum": return "Strong" if v >= 55 else "Weak"
-    if key == "volume": return "Confirmed" if v >= 55 else "Outside"
-    return ("Bullish" if bull else "Bearish") if v >= 55 else \
-           ("Bearish" if bull else "Bullish")
+    # Tidak menampilkan bias atau sinyal dari parameter strategi lama.
+    return "-"
 
 
 CF_NAMES = [("structure", "MARKET STRUCTURE"), ("liquidity", "LIQUIDITY (SMC)"),
@@ -2288,7 +2281,8 @@ class Dash(QWidget):
             "color:#e8c574;}")
         lotrow.addWidget(self.cmb_syms)
         self.ent_lot = QLineEdit()
-        self.ent_lot.setPlaceholderText("0.05  (0=AUTO=terkecil)")
+        self.ent_lot.setPlaceholderText("Strategi kosong")
+        self.ent_lot.setEnabled(False)
         self.ent_lot.setFixedWidth(110)
         self.ent_lot.setStyleSheet(
             "QLineEdit{background:#0a0f1e;color:#ffd270;border:1px solid "
@@ -2297,6 +2291,7 @@ class Dash(QWidget):
         lotrow.addWidget(self.ent_lot)
         btn_lot = QPushButton("ISI LOT LALU ENTER")
         btn_lot.setObjectName("tabbtn")
+        btn_lot.setEnabled(False)
         btn_lot.setCursor(Qt.PointingHandCursor)
         btn_lot.clicked.connect(self._apply_lot)
         lotrow.addWidget(btn_lot)
@@ -2584,24 +2579,7 @@ class Dash(QWidget):
         self.sig.lot.emit("GAGAL %s -- engine tidak merespons" % sym, RED)
 
     def _edit_lot(self, sym, cur, btn=None):
-        """v4.37 (user): dialog isi lot manual utk pair ini."""
-        self._sync_lot_panel(sym)   # v4.39: panel ikut pair yang diklik
-        val, ok = QInputDialog.getDouble(
-            self, "LOT " + str(sym),
-            "Isi lot MANUAL untuk %s\n(0 = AUTO, pakai kalkulasi risiko):"
-            % str(sym),
-            value=float(cur or 0.0), min=0.0, max=500.0, decimals=2)
-        if not ok:
-            return
-        self._lot_map[sym] = val
-        if btn is not None:
-            try:
-                btn.setText(("%g" % val) if val > 0 else "AUTO")
-            except Exception:
-                pass
-        self.sel_sym = sym
-        threading.Thread(target=self._lot_bg, args=(sym, val),
-                         daemon=True).start()
+        self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
 
     def _lot_bg(self, sym, lot):
         for p in self._post_ports():
@@ -3017,7 +2995,7 @@ class Dash(QWidget):
               if m.get("comm_mode") == "KOMISI" else
               ("Akun SPREAD - tanpa komisi"
                if m.get("comm_mode") == "SPREAD" else "menunggu deal..."))),
-            (str(npos) + " / 5", CY,
+            (str(npos), CY,
              ("+" if float(m.get("floating", 0)) >= 0 else "-")
              + rp(m.get("floating")) + " " + ccy + " Float"),
         ]
@@ -3068,7 +3046,7 @@ class Dash(QWidget):
             self._sw_map[r.get("symbol")] = bool(r.get("sw"))
             ulot = float(r.get("lot") or 0.0)
             self._lot_map[r.get("symbol")] = ulot
-            lotv = ("%g" % ulot) if ulot > 0 else "AUTO"
+            lotv = ("%g" % ulot) if ulot > 0 else "-"
             vals = ("%02d" % i, r.get("symbol"),
                     fmt(r.get("price"), r.get("digits", 2)), r.get("spread"),
                     reg, sig, "%.0f%%" % sc, str(tb) + "%", stag, swv, lotv)
@@ -3079,6 +3057,7 @@ class Dash(QWidget):
                     # v4.37 (user): tombol LOT -- klik = dialog isi lot
                     lotbtn = QPushButton(str(v0))
                     lotbtn.setStyleSheet(_LOT_QSS)
+                    lotbtn.setEnabled(False)
                     lotbtn.setCursor(Qt.PointingHandCursor)
                     lotbtn.clicked.connect(
                         lambda _c=False, s=r.get("symbol"),

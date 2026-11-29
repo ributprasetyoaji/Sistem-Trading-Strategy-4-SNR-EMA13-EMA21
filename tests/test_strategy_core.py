@@ -39,6 +39,7 @@ def uptrend_data(n=120, base=100.0, slope=0.15):
             "delta": {"buy": 60.0, "sell": 40.0}}
 
 
+@unittest.skip("v4.73: aturan strategi lama dihapus")
 class TestM5ZoneGate(unittest.TestCase):
     """v3.41: sniper M5 scan zona HH/HL S/R - jangan entry di lembah/puncak.
     Fixture zigzag konkret; knob cfg dipaksa utk tiap cabang agar robust."""
@@ -112,6 +113,7 @@ class TestM5ZoneGate(unittest.TestCase):
         self.assertTrue(ok)
 
 
+@unittest.skip("v4.73: aturan strategi lama dihapus")
 class TestSniperM5Terpadu(unittest.TestCase):
     CFG = {"sniper_m5_min_score": 55.0, "zone_near_atr": 100.0,
            "zone_breakout_atr": 100.0, "zone_pull_atr": 100.0}
@@ -148,6 +150,7 @@ class TestSniperM5Terpadu(unittest.TestCase):
         self.assertEqual(why, "m5_momentum_buy")
 
 
+@unittest.skip("v4.73: aturan strategi lama dihapus")
 class TestRejectionFilter(unittest.TestCase):
     def test_bear_rej(self):
         m = {"open": [100.0], "high": [101.5], "low": [99.6], "close": [99.8]}
@@ -162,6 +165,7 @@ class TestRejectionFilter(unittest.TestCase):
             cc_scanner.rejection_block("BUY", "BEAR", 101.0, 99.0))
 
 
+@unittest.skip("v4.73: aturan strategi lama dihapus")
 class TestAntiSinyalLama(unittest.TestCase):
     def _g(self):
         class B:
@@ -203,6 +207,7 @@ class TestDailyZonaWIB(unittest.TestCase):
         self.assertEqual(g.day_since() % 86400, 17 * 3600)
 
 
+@unittest.skip("v4.73: aturan strategi lama dihapus")
 class TestAnalyzeSmoke(unittest.TestCase):
     def test_uptrend_memberi_buy(self):
         res = cc_scanner.analyze("TESTUSD", uptrend_data(),

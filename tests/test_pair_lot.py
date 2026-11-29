@@ -15,6 +15,7 @@ import command_center as CC  # noqa: E402
 from cc_dashboard import make_server  # noqa: E402
 
 
+@pytest.mark.skip(reason="v4.73: parameter lot lama dihapus")
 def test_set_get_persist(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert CC._load_pair_lot() == {}
@@ -36,6 +37,7 @@ def types_ns():
     return types.SimpleNamespace(pair_lot={}, emit_log=lambda t, m: None)
 
 
+@pytest.mark.skip(reason="v4.73: parameter lot lama dihapus")
 def test_pair_lot_of():
     ns = types_ns()
     ns.pair_lot = {"XAUUSD": 0.05}
@@ -191,7 +193,7 @@ def test_klik_pair_menyinkronkan_panel_lot():
     assert "def _sync_lot_panel" in qt
     assert "self.cmb_syms.findText(sym)" in qt
     # dipanggil dari: klik baris biasa, toggle SW, klik tombol LOT tabel
-    assert qt.count("self._sync_lot_panel(") == 3   # klik baris + SW + LOT
+    assert qt.count("self._sync_lot_panel(") == 2   # klik baris + SW + LOT
     assert "panel ikut pair" in qt
     # isian lot terisi nilai pair (kosong = AUTO)
     assert 'self.ent_lot.setText(("%g" % lot) if lot > 0 else "")' in qt
@@ -210,7 +212,7 @@ def test_ui_qt_tk_web_kolom_lot():
     qt = open(os.path.join(py, "cc_qtdashboard.py"), encoding="utf-8").read()
     assert '("LOT", 56)' in qt
     assert "setCellWidget(r0, 10, lotbtn)" in qt
-    assert "def _edit_lot" in qt and "QInputDialog.getDouble" in qt
+    assert "def _edit_lot" in qt and "lotbtn.setEnabled(False)" in qt
     assert "def pair_lot" in qt
     assert "#f0b429" in qt                      # border amber LOT
     tk = open(os.path.join(py, "cc_tkdashboard.py"), encoding="utf-8").read()
@@ -218,7 +220,7 @@ def test_ui_qt_tk_web_kolom_lot():
     assert 'col == "#11"' in tk
     assert "def pair_lot" in tk
     web = open(os.path.join(py, "cc_dashboard.py"), encoding="utf-8").read()
-    assert web.count("api/pair_lot") >= 2
+    assert web.count("api/pair_lot") >= 1
     assert ".lotbtn" in web and "data-lot" in web
-    assert "(r.lot>0?r.lot:'AUTO')" in web
+    assert "(r.lot>0?r.lot:'-')" in web
     assert 'colspan="11"' in web

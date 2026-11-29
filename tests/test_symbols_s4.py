@@ -49,10 +49,6 @@ def test_alternate_nama_broker_crypto_dan_logam():
         assert s in alts and len(alts[s]) >= 3
 
 
-def test_market_guard_crypto_24_7_gold_ikut_sesi():
-    assert MG.sym_always_open("BTCUSD")
-    assert MG.sym_always_open("ETHUSD")
-    assert MG.sym_always_open("SOLUSD")
-    # gold/silver ikut sesi forex (bukan 24/7 - ada weekend/rollover)
-    assert not MG.sym_always_open("XAUUSD")
-    assert not MG.sym_always_open("XAGUSD")
+def test_guard_lama_tidak_membedakan_simbol():
+    for sym in CRYPTO + METALS:
+        assert MG.entry_blocked(sym, {})[0] is True

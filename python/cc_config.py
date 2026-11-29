@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 
-CC_VERSION = "4.72"
+CC_VERSION = "4.73"
 
 DEFAULTS = {
     # ---- HISTORY CLOUD (v3.88, permintaan user): backup/restore cache
@@ -33,23 +33,6 @@ DEFAULTS = {
         "timeout_sec": 30.0,             # v4.17: 20->30 (VPS lambat)
         "restore_retry_sec": 180.0,      # v4.17: retry restore tiap 3 mnt
         "token": "",
-    },
-    # ---- MARKET GUARD (v3.86, permintaan user -- berlaku S1/S2/S3) ----
-    "market_guard": {                # SKIP entry 1 jam sebelum tutup akhir
-                                      #   pekan + aktif lg otomatis saat
-                                      #   buka; SKIP semua entry 30 mnt
-                                      #   sebelum rollover harian
-        "enabled": True,
-        "weekend_skip_before_min": 60,
-        "weekend_close_dow": 4,      # 4 = Jumat
-        "weekend_close_utc": "21:00",    # tipikal NY-close; sesuaikan broker
-        "weekend_open_dow": 6,       # 6 = Minggu
-        "weekend_open_utc": "22:00",
-        "rollover_skip_before_min": 30,
-        "rollover_after_min": 5,
-        "rollover_utc": "21:00",     # tipikal midnight server GMT+2/3
-        "always_open_keywords": ["BTC", "ETH", "SOL", "XRP", "LTC",
-                                 "DOGE", "ADA", "XLM", "BCH"],
     },
     # ---- DASHBOARD ----
     "auto_update_min": 120.0,      # AUTO-UPDATE: cek GitHub
@@ -76,7 +59,6 @@ DEFAULTS = {
     "mt4_magic": 0,                  #   0 = ikut "magic" di bawah
     "mt4_timeout": 6.0,              #   batas tunggu jawaban EA (dtk)
     "magic": 777003,                  # magic number khusus Command Center (beda dari EA)
-    "deviation_points": 50,           # slippage maksimum (points)
     # ---- DAFTAR PAIR (kosongkan list -> auto pakai ALTERNATE names) ----
     "symbols": ["XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY",
                 "AUDUSD", "NZDUSD", "USDCAD", "USDCHF", "EURJPY",
@@ -119,15 +101,12 @@ DEFAULTS = {
                                       #   akun IDR. Setel 0 = pakai kurs
                                       #   otomatis dari simbol broker.
     "day_stats_mode": "wib",   # rekap = riwayat aplikasi HP (WIB); "broker" = tengah malam server
-    "daily_equity_based": True,       # hanya statistik; exit otomatis OFF
-    "daily_soft_pct": 95.0,           # hanya statistik; exit otomatis OFF
     "s3": {},  # v4.53: parameter strategi dihapus; tunggu aturan baru
     "trade_enabled": True,            # kill-switch global (bisa juga dari dashboard)
     "day_tz_offset": 7.0,             # v3.69: KUNCI WIB (UTC+7), permintaan
                                       #   user: reset kartu & stop harian =
                                       #   tengah malam WIB (Jakarta) =
                                       #   pukul 01:00 waktu Mataram (WITA)
-    "atr_period": 14,
     "bars_m15": 300,
     "bars_m5": 200,
     "bars_m1": 120,
@@ -148,7 +127,11 @@ class CCConfig:
         for p in cands:
             if p and os.path.exists(p):
                 with open(p, "r", encoding="utf-8") as f:
-                    vals.update(json.load(f))
+                    incoming = json.load(f)
+                    # Hanya konfigurasi infrastruktur yang dikenal. Konfigurasi
+                    # strategi VPS lama tidak boleh aktif kembali.
+                    vals.update({k: v for k, v in incoming.items()
+                                 if k in DEFAULTS and k != "s3"})
                 break
         self._vals = vals
 

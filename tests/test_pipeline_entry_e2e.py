@@ -164,7 +164,7 @@ def test_4_auto_lot_terkecil_broker(monkeypatch):
 
 
 def test_5_evaluate_exec_membuat_kandidat(monkeypatch):
-    """evaluate baru (user) mengembalikan exec -> candidates terisi."""
+    """Hasil exec palsu tidak boleh membuat kandidat saat strategi kosong."""
     import cc_broker as B
 
     def _ev(symbol, data, k=None, st=None):
@@ -179,11 +179,8 @@ def test_5_evaluate_exec_membuat_kandidat(monkeypatch):
     msgs = []
     ns.emit_log = lambda tag, m: msgs.append("%s %s" % (tag, m))
     CC.CommandCenter.scan_all(ns)
-    assert "XAUUSD" in ns.candidates, \
-        "kandidat kosong; scan=%s logs=%s" % (
-            list(ns.scan.keys()), msgs)          # exec -> kandidat
-    assert ns.candidates["XAUUSD"]["side"] == "BUY"
-    assert ns.scan["XAUUSD"]["score"] == 90.0
+    assert "XAUUSD" not in ns.candidates  # fail-closed meski hasil dipalsukan
+
 
 
 def test_6_kontrak_res_evaluate_template_lengkap():

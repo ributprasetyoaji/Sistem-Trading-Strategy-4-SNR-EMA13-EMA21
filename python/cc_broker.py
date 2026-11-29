@@ -30,38 +30,8 @@ ORDER_TYPE_BUY = "BUY"
 ORDER_TYPE_SELL = "SELL"
 
 
-def filling_prefs(flags):
-    """v3.36: bitmask filling simbol (1=FOK, 2=IOC) -> urutan preferensi.
-    Selalu diakhiri fallback lengkap [IOC, FOK, RETURN] agar error MT5
-    10030 'Unsupported filling mode' tidak pernah mati total."""
-    prefs = []
-    if flags & 1:
-        prefs.append("FOK")
-    if flags & 2:
-        prefs.append("IOC")
-    for f in ("IOC", "FOK", "RETURN"):
-        if f not in prefs:
-            prefs.append(f)
-    return prefs
 
 
-def send_deal(mt5mod, req, prefs, on_ping=None):
-    """v3.36: kirim order dgn TANGGA FILLING. Retry HANYA utk retcode 10030
-    (Unsupported filling mode) -> coba mode berikutnya. Return (result, mode)."""
-    t0 = time.time()
-    r = None
-    for f in prefs:
-        req["type_filling"] = f
-        r = mt5mod.order_send(req)
-        if r is None:
-            break  # terminal tidak siap -> retry filling tidak menolong
-        if r.retcode == mt5mod.TRADE_RETCODE_DONE:
-            break
-        if r.retcode != getattr(mt5mod, "TRADE_RETCODE_INVALID_FILL", 10030):
-            break  # error lain (harga/margin/dll) -> kembalikan apa adanya
-    if on_ping:
-        on_ping(int((time.time() - t0) * 1000))
-    return r, req.get("type_filling")
 
 
 class OrderResult:
@@ -702,116 +672,18 @@ class MT5Broker:
 
 
     # -- order ----------------------------------------------------------------
-    def _filling_candidates(self, sym):
-        """v3.36: baca bitmask filling simbol dgn NAMA FIELD YG BENAR
-        (filling_mode; trade_fill_flags cuma fallback lama) -> daftar mode."""
-        flags = 0
-        try:
-            si = mt5.symbol_info(sym)
-            for attr in ("filling_mode", "trade_fill_flags"):
-                flags = getattr(si, attr, 0) or 0
-                if flags:
-                    break
-        except Exception:
-            flags = 0
-        cmap = {"FOK": mt5.ORDER_FILLING_FOK,
-                "IOC": mt5.ORDER_FILLING_IOC,
-                "RETURN": mt5.ORDER_FILLING_RETURN}
-        return [cmap[n] for n in filling_prefs(int(flags))]
 
     def order_send(self, sym, side, lot, sl, tp, comment="CC"):
-        si = mt5.symbol_info(sym)
-        st = mt5.symbol_info_tick(sym)
-        if si is None or st is None:
-            return OrderResult(False, retcode=-1, comment="symbol tidak tersedia")
-        price = st.ask if side == ORDER_TYPE_BUY else st.bid
-        req = {
-            "action": mt5.TRADE_ACTION_DEAL,
-            "symbol": sym,
-            "volume": float(lot),
-            "type": mt5.ORDER_TYPE_BUY if side == ORDER_TYPE_BUY else mt5.ORDER_TYPE_SELL,
-            "price": price,
-            "sl": float(sl), "tp": float(tp),
-            "deviation": int(self.cfg.get("deviation_points", 50)),
-            "magic": int(self.cfg.get("magic", 777001)),
-            "comment": comment[:31],
-            "type_time": mt5.ORDER_TIME_GTC,
-        }
-        # v3.36: tangga filling (FOK/IOC/RETURN sesuai simbol) - anti error
-        # "Unsupported filling mode" (USDJPY dsb.)
-        r, used = send_deal(mt5, req, self._filling_candidates(sym),
-                            on_ping=lambda ms: setattr(self, "last_ping_ms", ms))
-        if r is None:
-            return OrderResult(False, retcode=-1,
-                               comment="order_send None (aktifkan Algo Trading)")
-        if r.retcode != mt5.TRADE_RETCODE_DONE:
-            return OrderResult(False, ticket=getattr(r, "order", 0),
-                               retcode=r.retcode,
-                               comment="%s (filling=%s)" % (r.comment, used))
-        return OrderResult(True, ticket=getattr(r, "order", 0),
-                           retcode=r.retcode, comment="OK")
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def modify_sl(self, ticket, sl, tp=None):
-        p = mt5.positions_get(ticket=ticket)
-        if not p:
-            return False
-        p = p[0]
-        req = {"action": mt5.TRADE_ACTION_SLTP, "position": ticket,
-               "symbol": p.symbol, "sl": float(sl),
-               "tp": float(tp if tp is not None else p.tp)}
-        r = mt5.order_send(req)
-        return bool(r and r.retcode == mt5.TRADE_RETCODE_DONE)
+        return False  # Strategi kosong: mutasi broker dinonaktifkan.
 
     def close_volume(self, ticket, volume):
-        """v4.12: tutup SEBAGIAN posisi (TP1 75%).  Volume dibulatkan
-        ke step broker; kalau hasil pembulatan >= volume posisi ->
-        jadi full close.  Return OrderResult."""
-        p = mt5.positions_get(ticket=ticket)
-        if not p:
-            return OrderResult(False, comment="posisi tidak ada")
-        p = p[0]
-        si = mt5.symbol_info(p.symbol)
-        step = float(getattr(si, "volume_step", 0.0) or 0.0) if si else 0.0
-        vmin = float(getattr(si, "volume_min", 0.0) or 0.0) if si else 0.0
-        vol = float(volume or 0.0)
-        if step > 0:
-            vol = float(int(vol / step + 1e-9) * step)
-        if vol <= 0 or (vmin > 0 and vol < vmin - 1e-12) \
-                or vol >= float(p.volume) - 1e-12:
-            return self.close_position(ticket)   # fallback: penuh
-        st = mt5.symbol_info_tick(p.symbol)
-        price = st.bid if p.type == 0 else st.ask
-        req = {"action": mt5.TRADE_ACTION_DEAL, "position": ticket,
-               "symbol": p.symbol, "volume": vol,
-               "type": mt5.ORDER_TYPE_SELL if p.type == 0
-               else mt5.ORDER_TYPE_BUY,
-               "price": price,
-               "deviation": int(self.cfg.get("deviation_points", 50)),
-               "magic": int(self.cfg.get("magic", 777001)),
-               "comment": "CC-TP1", "type_time": mt5.ORDER_TIME_GTC}
-        r, used = send_deal(mt5, req, self._filling_candidates(p.symbol))
-        ok = bool(r and r.retcode == mt5.TRADE_RETCODE_DONE)
-        return OrderResult(ok, retcode=getattr(r, "retcode", -1),
-                           comment="close-partial")
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def close_position(self, ticket):
-        p = mt5.positions_get(ticket=ticket)
-        if not p:
-            return OrderResult(False, comment="posisi tidak ada")
-        p = p[0]
-        st = mt5.symbol_info_tick(p.symbol)
-        price = st.bid if p.type == 0 else st.ask
-        req = {"action": mt5.TRADE_ACTION_DEAL, "position": ticket,
-               "symbol": p.symbol, "volume": p.volume,
-               "type": mt5.ORDER_TYPE_SELL if p.type == 0 else mt5.ORDER_TYPE_BUY,
-               "price": price,
-               "deviation": int(self.cfg.get("deviation_points", 50)),
-               "magic": int(self.cfg.get("magic", 777001)),
-               "comment": "CC-close", "type_time": mt5.ORDER_TIME_GTC}
-        r, used = send_deal(mt5, req, self._filling_candidates(p.symbol))
-        ok = bool(r and r.retcode == mt5.TRADE_RETCODE_DONE)
-        return OrderResult(ok, retcode=getattr(r, "retcode", -1),
-                           comment="close")
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def symbol_tick(self, sym):
         st = mt5.symbol_info_tick(sym)
@@ -1147,42 +1019,13 @@ class SimulationBroker:
         return 1.0 if currency == "USD" else 0.0
 
     def order_send(self, sym, side, lot, sl, tp, comment="CC"):
-        if sym not in self.prices:
-            return OrderResult(False, comment="symbol tidak ada")
-        si = self.symbol_info(sym)
-        price = si["ask"] if side == ORDER_TYPE_BUY else si["bid"]
-        self._ticket += 1
-        pos = {"ticket": self._ticket, "symbol": sym, "type": side,
-               "lot": float(lot), "entry": price, "sl": float(sl),
-               "tp": float(tp), "price": price, "pl": 0.0,
-               "time": int(time.time()), "trailing": False, "manual": False,
-               "point": 10 ** -self.digits[sym], "digits": self.digits[sym]}
-        with self._lock:
-            self.positions_state.append(pos)
-        self._tick_market()
-        return OrderResult(True, ticket=self._ticket, retcode=10009, comment="OK")
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def modify_sl(self, ticket, sl, tp=None):
-        for p in self.positions_state:
-            if p["ticket"] == ticket:
-                p["sl"] = float(sl)
-                p["trailing"] = True
-                return True
-        return False
+        return False  # Strategi kosong: mutasi broker dinonaktifkan.
 
     def close_position(self, ticket):
-        for i, p in enumerate(self.positions_state):
-            if p["ticket"] == ticket:
-                with self._lock:
-                    self.positions_state.pop(i)
-                    self.account_state["balance"] = round(
-                        self.account_state["balance"] + p["pl"], 2)
-                    self.closed.append({"time": int(time.time()),
-                                        "symbol": p["symbol"], "type": p["type"],
-                                        "lot": float(p["lot"]), "entry": p["entry"],
-                                        "exit": p["price"], "pl": float(p["pl"])})
-                return OrderResult(True, retcode=10009, comment="closed")
-        return OrderResult(False, comment="tidak ada")
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def broker_day_since(self):
         return None                      # sim: pakai hari WIB
@@ -1217,14 +1060,7 @@ class SimulationBroker:
 
     # ekstra untuk demo dashboard
     def seed_demo_positions(self):
-        self.order_send("XAUUSD", "SELL", 0.02, 0, 0)
-        self.order_send("BTCUSD", "BUY", 0.01, 0, 0)
-        self.order_send("EURUSD", "BUY", 0.02, 0, 0)
-        with self._lock:
-            for p in self.positions_state:
-                d = self.digits[p["symbol"]]
-                p["tp"] = round(p["entry"] * (1.0008 if p["type"] == "BUY" else 0.9992), d)
-                p["sl"] = round(p["entry"] * (0.9985 if p["type"] == "BUY" else 1.0015), d)
+        return None
 
 # ---------------------------------------------------------------------------
 # v3.63/v3.70 SUPPORT METATRADER 4 -- JEMBATAN FILE (tanpa DLL, tanpa port)
@@ -1291,10 +1127,12 @@ class MT4Broker:
     # -- transport --------------------------------------------------------
     @_ipc_locked
     def _cmd(self, action, payload="", timeout=None):
+        # Hanya perintah baca untuk S4 kosong. Tolak sebelum membuat file.
+        if action not in {"PING", "SYMINFO", "RATES", "RHIST", "ACCOUNT",
+                          "POSITIONS", "HISTORY", "SERVERTIME", "QUOTE"}:
+            raise BridgeError("S4 strategi kosong: perintah transaksi dinonaktifkan")
         os.makedirs(self.dir, exist_ok=True)
-        # Perintah yang mengubah order tidak boleh diulang buta saat timeout:
-        # status bisa UNKNOWN karena terminal sudah mengeksekusi perintah.
-        attempts = 1 if action in ("ORDER", "CLOSE", "MODIFY") else 2
+        attempts = 2
         for att in range(attempts):
             self._seq += 1
             cid = "%d%04d" % (self._base, self._seq % 10000)
@@ -1319,9 +1157,6 @@ class MT4Broker:
                 except OSError:
                     pass
                 time.sleep(0.12)
-        if action in ("ORDER", "CLOSE", "MODIFY"):
-            raise BridgeError("STATUS TIDAK PASTI %s: jangan ulangi sebelum "
-                              "rekonsiliasi di terminal/riwayat" % action)
         raise BridgeError("timeout %s (EA terpasang di chart? AutoTrading "
                           "ON? lihat MT4_SETUP.md)" % action)
 
@@ -1490,31 +1325,13 @@ class MT4Broker:
         return out
 
     def order_send(self, sym, side, lot, sl, tp, comment="CC"):
-        try:
-            out = self._cmd("ORDER", "%s|%s|%s|%s|%s|%d|%s"
-                            % (sym, "BUY" if side == "BUY" else "SELL",
-                               _m4f(lot), _m4f(sl), _m4f(tp), self.magic,
-                               comment or "CC"))
-            f = out.split(";")
-            return OrderResult(True, ticket=_m4i(f[0]), retcode=10009,
-                               comment="OK")
-        except Exception as e:
-            return OrderResult(False, retcode=-1, comment=str(e))
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def close_position(self, ticket, lots=0.0):
-        try:
-            self._cmd("CLOSE", "%d|%s" % (int(ticket), _m4f(lots)))
-            return OrderResult(True, ticket=int(ticket), retcode=10009)
-        except Exception as e:
-            return OrderResult(False, retcode=-1, comment=str(e))
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def modify_position(self, ticket, sl, tp):
-        try:
-            self._cmd("MODIFY", "%d|%s|%s"
-                      % (int(ticket), _m4f(sl), _m4f(tp)))
-            return OrderResult(True, ticket=int(ticket), retcode=10009)
-        except Exception as e:
-            return OrderResult(False, retcode=-1, comment=str(e))
+        return OrderResult(False, retcode=-1, comment="S4 strategi kosong: transaksi dinonaktifkan")
 
     def _history(self, since):
         to = int(time.time()) + 2 * 86400
@@ -1601,7 +1418,7 @@ class MT4Broker:
         return 0.0
 
     def seed_demo_positions(self):
-        pass
+        return None
 
 
 def create_broker(cfg, log=print):
