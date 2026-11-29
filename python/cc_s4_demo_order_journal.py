@@ -145,7 +145,14 @@ class DemoJournal:
             if con:con.close()
 
     def confirm_open_fake(self, signal, ticket, positions):
-        """Testing helper only: fake snapshot != independently proven broker fill."""
+        """Testing helper only; a fake snapshot is not evidence of broker fill."""
+        return self.confirm_open_demo_checked(signal,ticket,positions)
+
+    def confirm_open_demo_checked(self, signal, ticket, positions):
+        """Record matching ticket after caller independently verifies demo deal/SL.
+
+        This local journal method by itself does NOT verify a real broker fill.
+        """
         con = None
         try:
             snap,_ = _snapshot(positions)

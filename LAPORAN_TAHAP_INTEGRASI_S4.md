@@ -29,6 +29,13 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 - Setelah branch pengembangan tersedia pada komputer Windows yang menjalankan MT5 dan paket Python `MetaTrader5`, contoh pemeriksaan: `python python/cc_s4_mt5_demo_preflight.py XAUUSD 0.01`. Gunakan nama simbol broker persis; untuk USTEC volume 0,01 bisa ditolak bila minimum broker lebih tinggi. Jangan bagikan login, password atau token.
 - Screenshot terbaru pengguna menampilkan v4.76, pesan entry dan exit OFF dan balance/equity Rp5.000.000. Angka tersebut belum membuktikan eksekusi atau memastikan sumbernya tanpa pemeriksaan langsung. `main` dan VPS belum diubah.
 
+## Gateway order MT5 demo eksperimental — belum diaktifkan pada bot
+
+- `cc_s4_mt5_demo_gateway.py` memiliki **satu panggilan `order_send` MT5**, tetapi gateway tidak terhubung ke `command_center` atau dashboard dan **default nonaktif**. Hanya pemanggil kode yang secara eksplisit membuat instance dengan `enabled=True` dapat mencoba order. Jangan jalankan pada terminal real atau di VPS produksi.
+- Kode memeriksa mode demo/hedging, identitas, kondisi jadwal/daily, posisi, spesifikasi dan `order_check`; mencatat percobaan sebelum send; setelah hasil sukses memeriksa deal, posisi, volume dan SL. Jika hasil tidak pasti, status journal menahan percobaan berikutnya. Ini masih desain eksperimental; pemeriksaan SL dan biaya bergantung respons MT5 dan belum diuji broker nyata.
+- Tes menggunakan stub API MT5, **bukan akun demo broker**. Jika broker mengisi posisi tanpa SL atau pemeriksaan tidak tuntas, kode memblokir order berikutnya tetapi **belum otomatis memperbaiki/menutup posisi**. Trailing dan news close MT5 belum ada. Pembacaan akun/order tidak atomik: pergantian akun terminal saat order dikirim dapat mengalahkan pengecekan sebelumnya. Karena itu belum layak untuk penggunaan nyata; isolasi terminal demo wajib pada pengujian mendatang.
+- Pengujian statis direvisi untuk mengizinkan hanya satu panggilan `order_send` di modul gateway ini; adaptor utama, `main` dan dashboard tetap memblokir transaksi. Seluruh suite lokal **594 passed, 2 skipped**.
+
 ## Latihan state machine order bergaya MT5 — fake-only
 
 - `cc_s4_fake_mt5_execution.py` menerima **hanya kelas FakeMT5 internal**, tidak menerima adaptor MT5 sungguhan. Siklus menghubungkan kandidat shadow ke reservasi jurnal, simulasi fill, pemeriksaan tiket/lot/SL/TP dan konfirmasi posisi palsu. Ini belum menjadi jalur order MT5.
@@ -67,7 +74,7 @@ Akun dan seluruh posisi berikut adalah fiktif:
 4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
 5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
 
-Pengujian lengkap terakhir: **583 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+Pengujian lengkap terakhir: **594 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
 
 ## Masih wajib sebelum otomatis bisa diaktifkan
 

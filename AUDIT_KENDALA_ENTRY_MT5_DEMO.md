@@ -20,10 +20,12 @@
 - Intent close news pada simulasi dipertahankan sejak T−30 sampai sebelum T+30, supaya reconnect sesudah waktu news tetapi masih dalam periode blokir tidak langsung melupakan penutupan posisi terdampak. Tes memastikan posisi manual tidak ditutup. Ini bukan bukti close broker, dan pemulihan setelah periode tersebut masih perlu dirancang.
 - Kalkulator rencana trailing mensyaratkan informasi freeze level dan menolak rencana modifikasi jika stop berada di area freeze; tetap memerlukan verifikasi aturan broker dan hasil modifikasi MT5.
 - Tambahan pemeriksaan request demo tanpa transaksi menghitung estimasi risiko dan margin melalui API MT5 serta mencoba `order_check`; ini baru diuji pada stub MT5 dan belum terhubung engine. `order_check` lulus bukan order berhasil atau bukti SL terpasang.
-- Suite lokal: **583 passed, 2 skipped**; simulasi trace tetap `allow_live=False`. Tes sintetis bukan bukti order benar-benar dapat dieksekusi di MT5 demo.
+- Suite lokal: **594 passed, 2 skipped**; simulasi trace tetap `allow_live=False`. Tes sintetis bukan bukti order benar-benar dapat dieksekusi di MT5 demo.
 
 - State machine order bergaya MT5 kini diuji dengan broker internal **fake-only**, termasuk hasil tidak pasti, verifikasi SL palsu, trailing dan close news palsu. Ini belum mengirim order ke demo/MT5 dan belum menyelesaikan rekonsiliasi broker atau race lintas proses.
 - Satu siklus terpadu shadow kini menghubungkan data candle, lot, jadwal, ledger, posisi/journal dan `order_check` dengan API MT5 palsu. Ini belum menghubungkan ke engine yang berjalan, tidak mengirim order atau mengelola posisi.
+
+- Gateway eksperimen memiliki panggilan order MT5 dengan default OFF dan hanya dapat dipakai lewat opt-in kode; belum dihubungkan ke engine atau UI dan belum dites di akun demo broker. Ia belum otomatis menanggulangi posisi terisi tanpa SL, belum ada trailing/close news nyata, dan ada race pergantian akun. Jangan dipakai pada terminal akun real.
 
 ## Urutan sebelum bisa diklaim siap entry demo
 
