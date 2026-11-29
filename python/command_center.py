@@ -227,9 +227,8 @@ class CommandCenter:
         self.pair_sw = _load_pair_sw()   # v4.34: switch ON/OFF per pair
         # v4.43 (user): START = SEMUA OFF -- file state yang tersisa
         # (mis. BTCUSD nyala dari sesi lama) dibersihkan saat boot.
-        # Set "pairs_start_all_off": false di cc_config.json utk
-        # mempertahankan switch antar restart.
-        if self.cfg.get("pairs_start_all_off", True) and self.pair_sw:
+        # Selalu OFF saat start, termasuk bila config lama berisi override.
+        if self.pair_sw:
             _sisa = sorted(self.pair_sw.keys())
             self.pair_sw.clear()
             try:
@@ -328,7 +327,7 @@ class CommandCenter:
     def connect(self):
         self.emit_log("INFO", "PYTHON COMMAND CENTER v%s mulai..." % CC_VERSION)
         _bmode = str(self.cfg.get("broker_mode", "auto") or "auto").lower()
-        if _bmode != "mt4" and MT5_AVAILABLE:
+        if _bmode not in ("mt4", "sim") and MT5_AVAILABLE:
             b = MT5Broker(self.cfg, log=self._adapt_log)
             if b.connect():
                 self.broker = b
@@ -388,8 +387,8 @@ class CommandCenter:
             return
         if time.time() - self._last_mt5_try < 30:
             return
-        if str(self.cfg.get("broker_mode", "auto") or "auto").lower() == "mt4":
-            return  # v3.63: mode MT4 -> jangan naikkan ke MT5 otomatis
+        if str(self.cfg.get("broker_mode", "auto") or "auto").lower() in ("mt4", "sim"):
+            return  # MT4 dan simulasi eksplisit tidak boleh naik ke MT5
         self._last_mt5_try = time.time()
         b = MT5Broker(self.cfg, log=self._adapt_log)
         if b.connect():
@@ -961,7 +960,10 @@ class CommandCenter:
             blk, _code, why = market_guard.entry_blocked(
                 want, self.cfg.get("market_guard") or {})
         except Exception:
-            return False
+            res["status"] = "BLOCKED"
+            res["block_why"] = "MARKET GUARD TIDAK TERSEDIA"
+            self.emit_log("PROTECT", "%s market guard tidak tersedia" % want)
+            return True
         if blk:
             res["status"] = "BLOCKED"
             res["block_why"] = why

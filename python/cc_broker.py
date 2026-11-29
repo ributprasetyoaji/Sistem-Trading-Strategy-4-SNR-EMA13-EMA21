@@ -441,6 +441,11 @@ class MT5Broker:
                                  "terminal lain di MT5_PATH.txt / perbaiki "
                                  "login di cc_config.json." % want)
                         return False
+                # Akun yang tersimpan saja tidak membuktikan koneksi broker aktif.
+                ti = mt5.terminal_info()
+                if not getattr(acc, "login", 0) or ti is None or not getattr(ti, "connected", False):
+                    self.log("[BROKER] MT5 belum login atau belum tersambung ke server broker")
+                    continue
                 # sticky: ingat terminal terpilih (kecuali sudah sama)
                 try:
                     ti = mt5.terminal_info()
@@ -1287,7 +1292,9 @@ class MT4Broker:
     @_ipc_locked
     def _cmd(self, action, payload="", timeout=None):
         os.makedirs(self.dir, exist_ok=True)
-        attempts = 2
+        # Perintah yang mengubah order tidak boleh diulang buta saat timeout:
+        # status bisa UNKNOWN karena terminal sudah mengeksekusi perintah.
+        attempts = 1 if action in ("ORDER", "CLOSE", "MODIFY") else 2
         for att in range(attempts):
             self._seq += 1
             cid = "%d%04d" % (self._base, self._seq % 10000)
@@ -1312,6 +1319,9 @@ class MT4Broker:
                 except OSError:
                     pass
                 time.sleep(0.12)
+        if action in ("ORDER", "CLOSE", "MODIFY"):
+            raise BridgeError("STATUS TIDAK PASTI %s: jangan ulangi sebelum "
+                              "rekonsiliasi di terminal/riwayat" % action)
         raise BridgeError("timeout %s (EA terpasang di chart? AutoTrading "
                           "ON? lihat MT4_SETUP.md)" % action)
 
@@ -1333,8 +1343,11 @@ class MT4Broker:
             out = self._cmd("PING", timeout=min(4.0, self.timeout))
             self.last_ping_ms = int((time.time() - t0) * 1000)
             if out.strip() == "PONG":
-                self.connected = True
                 acc = self.account()
+                if _m4i(acc.get("login")) <= 0 or not acc.get("server"):
+                    self.log("MT4 bridge merespons tetapi akun belum terbaca/login")
+                    return False
+                self.connected = True
                 self.log("MT4 bridge tersambung (%d ms): akun %s @ %s "
                          "(magic %s)" % (self.last_ping_ms,
                                          acc.get("login", "?"),
@@ -1596,6 +1609,8 @@ def create_broker(cfg, log=print):
     "auto" (default) = MT5 dulu -> MT4 (EA RBT_FX_Bridge) -> SIMULASI;
     "mt5"/"mt4" = paksa satu platform."""
     mode = str(cfg.get("broker_mode", "auto") or "auto").lower()
+    if mode == "sim":
+        return SimulationBroker(cfg, log=log)
     if mode == "mt4":
         return MT4Broker(cfg, log=log)
     return MT5Broker(cfg, log=log)

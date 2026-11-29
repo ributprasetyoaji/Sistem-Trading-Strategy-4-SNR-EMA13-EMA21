@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 
-CC_VERSION = "4.68"
+CC_VERSION = "4.69"
 
 DEFAULTS = {
     # ---- HISTORY CLOUD (v3.88, permintaan user): backup/restore cache
@@ -69,7 +69,8 @@ DEFAULTS = {
     "broker_mode": "auto",           # v3.70 SUPPORT MT4 + MT5:
                                       #   auto = MT5 dulu -> MT4 (EA
                                       #   RBT_FX_Bridge) -> SIMULASI;
-                                      #   "mt5"/"mt4" = paksa satu
+                                      #   "mt5"/"mt4" = paksa satu;
+                                      #   "sim" = simulasi eksplisit
     "mt4_files_dir": "",             #   folder Common MT4 (kosong =
                                       #   auto APPDATA Common Files)
     "mt4_magic": 0,                  #   0 = ikut "magic" di bawah

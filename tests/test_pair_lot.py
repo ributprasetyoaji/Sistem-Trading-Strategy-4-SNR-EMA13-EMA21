@@ -197,11 +197,12 @@ def test_klik_pair_menyinkronkan_panel_lot():
     assert 'self.ent_lot.setText(("%g" % lot) if lot > 0 else "")' in qt
 
 
-def test_fallback_get_endpoint_di_server():
+def test_endpoint_mutasi_get_dinonaktifkan():
     web = open(os.path.join(os.path.dirname(__file__), "..", "python",
                             "cc_dashboard.py"), encoding="utf-8").read()
     assert 'startswith("/api/pair_lot?")' in web
     assert 'startswith("/api/pair_switch?")' in web
+    assert 'gunakan POST JSON' in web
 
 
 def test_ui_qt_tk_web_kolom_lot():

@@ -1014,45 +1014,9 @@ def make_handler(cc, password=""):
                     st = {"error": str(e)}
                 self._send(200, json.dumps(st, default=json_default),
                            "application/json")
-            elif self.path.startswith("/api/pair_lot?"):
-                # v4.38: fallback GET -- /api/pair_lot?symbol=X&lot=0.05
-                if not self._authed():
-                    self._send(401, '{"error":"auth"}', "application/json")
-                    return
-                try:
-                    q = parse_qs(self.path.split("?", 1)[1])
-                    sym = str((q.get("symbol") or [""])[0]).upper()
-                    lot = float((q.get("lot") or ["0"])[0] or 0)
-                    if not sym:
-                        raise ValueError("symbol kosong")
-                    lot = cc.set_pair_lot(sym, lot)
-                    self._send(200, json.dumps(
-                        {"ok": True, "symbol": sym, "lot": lot}),
-                        "application/json")
-                except Exception as e:
-                    self._send(400, json.dumps({"ok": False,
-                                                "error": str(e)}),
-                               "application/json")
-            elif self.path.startswith("/api/pair_switch?"):
-                # v4.38: fallback GET -- /api/pair_switch?symbol=X&on=1
-                if not self._authed():
-                    self._send(401, '{"error":"auth"}', "application/json")
-                    return
-                try:
-                    q = parse_qs(self.path.split("?", 1)[1])
-                    sym = str((q.get("symbol") or [""])[0]).upper()
-                    on = str((q.get("on") or ["0"])[0]) in ("1", "true",
-                                                            "ON", "on")
-                    if not sym:
-                        raise ValueError("symbol kosong")
-                    cc.set_pair_switch(sym, on)
-                    self._send(200, json.dumps(
-                        {"ok": True, "symbol": sym, "sw": on}),
-                        "application/json")
-                except Exception as e:
-                    self._send(400, json.dumps({"ok": False,
-                                                "error": str(e)}),
-                               "application/json")
+            elif self.path.startswith("/api/pair_lot?") or self.path.startswith("/api/pair_switch?"):
+                # Tidak boleh ada mutasi lewat GET (misalnya gambar lintas situs).
+                self._send(405, '{"ok":false,"error":"gunakan POST JSON"}', "application/json")
             elif self.path == "/api/selfcheck":
                 # v4.32: bukti ground-truth tanpa JS (bisa difoto):
                 # jumlah pair per kategori + daftar simbol mentah
@@ -1135,6 +1099,17 @@ def make_handler(cc, password=""):
                 self._send(404, "not found", "text/plain")
 
         def do_POST(self):
+            if self.path in ("/api/halt", "/api/pair_switch", "/api/pair_lot", "/api/pairs_reset"):
+                origin = self.headers.get("Origin", "")
+                site = self.headers.get("Sec-Fetch-Site", "")
+                allowed = ("http://127.0.0.1:%d" % self.server.server_port,
+                           "http://localhost:%d" % self.server.server_port)
+                if (origin and origin not in allowed) or site == "cross-site":
+                    self._send(403, '{"ok":false,"error":"forbidden"}', "application/json")
+                    return
+                if self.path != "/api/halt" and self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+                    self._send(403, '{"ok":false,"error":"JSON diperlukan"}', "application/json")
+                    return
             if self.path == "/login":
                 n = int(self.headers.get("Content-Length", 0) or 0)
                 body = self.rfile.read(n).decode("utf-8", "ignore")
@@ -1225,7 +1200,9 @@ def make_handler(cc, password=""):
                     b = json.loads(self.rfile.read(n).decode("utf-8",
                                                              "ignore") or "{}")
                     sym = str(b.get("symbol") or "").upper()
-                    on = bool(b.get("on"))
+                    on = b.get("on")
+                    if not isinstance(on, bool):
+                        raise ValueError("on harus boolean")
                     if not sym:
                         raise ValueError("symbol kosong")
                     cc.set_pair_switch(sym, on)
