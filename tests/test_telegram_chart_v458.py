@@ -14,30 +14,31 @@ from PySide6.QtCore import QTimer
 TOKEN='123456:'+('A'*30)
 
 
-def test_submit_uji_simpan_restart_log_dan_tolak_gagal(tmp_path):
+def test_submit_uji_simpan_restart_tanpa_log_umum(tmp_path):
     path=str(tmp_path/'data'/'telegram_s4_local.json');sent=[]
     def sender(token,chat,text):
         sent.append((token,chat,text));return token==TOKEN and chat=='123456789'
     tg=TG.Telegram(path,sender)
     assert tg.status()['state']=='BELUM TERTAUT'
-    ok,_=tg.submit('salah','123456789');assert not ok and not os.path.exists(path)
-    ok,_=tg.submit(TOKEN,'999');assert not ok and not os.path.exists(path)
-    ok,msg=tg.submit(TOKEN,'123456789');assert ok and 'TERTAUT' in msg
-    assert json.loads(Path(path).read_text())['token']==TOKEN
+    assert not tg.submit('salah','123456789')[0] and not os.path.exists(path)
+    assert not tg.submit(TOKEN,'999')[0] and not os.path.exists(path)
+    assert tg.submit(TOKEN,'123456789')[0]
+    assert json.loads(Path(path).read_text())['connections'][0]['token']==TOKEN
     assert TOKEN not in json.dumps(tg.status())
-    tg.log('INFO','ready token='+TOKEN)
-    tg._queue.join()
-    assert any('ready' in x[2] and TOKEN not in x[2] for x in sent)
+    tg.log('INFO','ready token='+TOKEN);tg._queue.join()
+    assert len(sent)==2  # one failed attempt and one successful test; no log
     tg2=TG.Telegram(path,sender);tg2._queue.join()
-    assert tg2.status()['configured'] and 'TERTAUT' in tg2.status()['state']
+    assert tg2.status()['configured'] and len(sent)==2  # no restart notification
 
 
-def test_tidak_blokir_log_saat_telegram_lambat(tmp_path):
+def test_tidak_blokir_event_saat_telegram_lambat(tmp_path):
     gate=threading.Event(); entered=threading.Event()
-    def slow(*a):entered.set();gate.wait(2);return True
-    tg=TG.Telegram(str(tmp_path/'tg.json'),slow)
-    tg._cfg={'token':TOKEN,'chat_id':'123456789'}
-    t=time.monotonic();tg.log('INFO','pesan')
+    def sender(tok,chat,text):
+        if 'pesan uji' not in text:entered.set();gate.wait(2)
+        return True
+    tg=TG.Telegram(str(tmp_path/'tg.json'),sender)
+    assert tg.submit(TOKEN,'123456789')[0]
+    t=time.monotonic();tg.event('entry','S4','test')
     assert time.monotonic()-t<0.5
     assert entered.wait(1);gate.set();tg._queue.join()
 
@@ -129,7 +130,7 @@ def test_qt_submit_ke_engine_sampai_log_terkirim(tmp_path,monkeypatch):
         assert tg.status()['configured']
         assert 'berhasil tertaut' in msgs[0]
         tg.log('INFO','TEST S4');tg._queue.join()
-        assert any('TEST S4' in m for m in msgs)
+        assert not any('TEST S4' in m for m in msgs)
     finally:d.close();srv.shutdown();srv.server_close();th.join()
 
 @pytest.mark.parametrize('payload',['[]','null','{"token":1,"chat_id":2}','{broken'])

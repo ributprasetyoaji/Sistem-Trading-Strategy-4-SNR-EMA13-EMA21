@@ -1156,7 +1156,7 @@ def make_handler(cc, password=""):
                 else:
                     self._send(401, '{"ok":false}', "application/json")
                 return
-            if self.path == "/api/telegram_submit":
+            if self.path in ("/api/telegram_submit", "/api/telegram_change"):
                 if not self._authed():
                     self._send(401, '{"error":"auth"}', "application/json")
                     return
@@ -1173,7 +1173,10 @@ def make_handler(cc, password=""):
                     data = json.loads(self.rfile.read(n).decode("utf-8"))
                     tg = getattr(cc, "telegram", None)
                     if tg is None: raise ValueError("not ready")
-                    ok, msg = tg.submit(data.get("token"), data.get("chat_id"))
+                    if self.path == "/api/telegram_submit":
+                        ok, msg = tg.submit(data.get("token"), data.get("chat_id"), data.get("name", ""))
+                    else:
+                        ok, msg = tg.change(data.get("id"), data.get("action"))
                     self._send(200, json.dumps({"ok":ok,"message":msg}), "application/json")
                 except Exception:
                     self._send(400, '{"ok":false,"message":"Permintaan tidak valid"}', "application/json")

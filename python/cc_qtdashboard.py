@@ -27,6 +27,7 @@ try:
                                    QTableWidget, QTableWidgetItem, QTextEdit,
                                    QHeaderView, QPushButton, QLineEdit,
                                    QInputDialog, QComboBox, QDialog, QMenu, QWidgetAction,
+                                   QScrollArea, QMessageBox,
                                    QGraphicsDropShadowEffect)
 except ImportError:  # pragma: no cover
     print("PySide6 belum terpasang. Jalankan: pip install PySide6-Essentials")
@@ -2619,74 +2620,110 @@ class Dash(QWidget):
     def _open_settings(self):
         self._tg_generation += 1
         generation = self._tg_generation
+        self._tg_fetch_seq = 0
         dlg = QDialog(self)
         dlg.setWindowTitle("PENGATURAN TELEGRAM — S4")
-        dlg.setMinimumWidth(390)
+        dlg.resize(560, 570)
+        dlg.setMinimumWidth(460)
         dlg.setStyleSheet("QDialog{background:#10101a;color:#f0f1fa;} QLabel{color:#f0f1fa;} QLineEdit{background:#090b13;color:#f0f1fa;border:1px solid #3a3851;border-radius:5px;padding:7px;} QPushButton{background:#252018;color:#e8c574;border:1px solid #b9954a;border-radius:5px;padding:7px;font-weight:bold;} QPushButton:disabled{color:#777;border-color:#555;}")
-        v = QVBoxLayout(dlg)
-        v.setContentsMargins(18, 16, 18, 16)
-        title = QLabel("PENGATURAN TELEGRAM")
-        title.setStyleSheet("color:#e8c574;font-size:12pt;font-weight:bold;")
-        v.addWidget(title)
+        v=QVBoxLayout(dlg);v.setContentsMargins(18,16,18,16)
+        title=QLabel("PENGATURAN TELEGRAM");title.setStyleSheet("color:#e8c574;font-size:12pt;font-weight:bold;");v.addWidget(title)
+        v.addWidget(QLabel("DAFTAR SAMBUNGAN BOT"))
+        scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumHeight(130);scroll.setMaximumHeight(220)
+        scroll.setStyleSheet("QScrollArea{background:#151720;border:1px solid #625132;border-radius:5px;}")
+        container=QWidget();container.setStyleSheet("background:#151720;")
+        self._tg_list=QVBoxLayout(container);self._tg_list.setContentsMargins(6,6,6,6)
+        self._tg_list.addWidget(QLabel("BELUM ADA SAMBUNGAN"));self._tg_list.addStretch(1)
+        scroll.setWidget(container);v.addWidget(scroll)
+        v.addWidget(QLabel("TAMBAH SAMBUNGAN"))
+        v.addWidget(QLabel("NAMA SAMBUNGAN"))
+        name=QLineEdit();name.setPlaceholderText("Nama untuk mengenali sambungan");name.setMaxLength(80);v.addWidget(name)
         v.addWidget(QLabel("TOKEN BOT"))
-        token = QLineEdit(); token.setEchoMode(QLineEdit.Password)
-        token.setPlaceholderText("Masukkan token bot baru")
-        v.addWidget(token)
+        token=QLineEdit();token.setEchoMode(QLineEdit.Password);token.setPlaceholderText("Masukkan token bot");v.addWidget(token)
         v.addWidget(QLabel("CHAT ID"))
-        chat = QLineEdit(); chat.setPlaceholderText("Contoh: 123456789")
-        v.addWidget(chat)
-        status = QLabel("MEMERIKSA STATUS..."); status.setWordWrap(True)
-        status.setStyleSheet("color:#ffc857;")
-        submit = QPushButton("SUBMIT")
-        submit.setToolTip("Simpan jika pesan uji berhasil dikirim")
-        v.addWidget(submit); v.addWidget(status)
-        v.addWidget(QLabel("Token disimpan lokal. Kirim /start ke bot sebelum uji."))
-        self._tg_dlg, self._tg_token, self._tg_chat = dlg, token, chat
-        self._tg_status, self._tg_submit = status, submit
-        self._tg_submitted = False
+        chat=QLineEdit();chat.setPlaceholderText("Chat ID tujuan");v.addWidget(chat)
+        status=QLabel("MEMERIKSA STATUS...");status.setWordWrap(True);status.setStyleSheet("color:#ffc857;")
+        submit=QPushButton("SUBMIT");submit.setToolTip("Kirim satu pesan uji; simpan jika berhasil")
+        v.addWidget(submit);v.addWidget(status)
+        note=QLabel("Notifikasi ke semua sambungan aktif. Token disimpan lokal; kirim /start ke bot sebelum uji.")
+        note.setWordWrap(True);v.addWidget(note)
+        self._tg_dlg,self._tg_token,self._tg_chat,self._tg_name=dlg,token,chat,name
+        self._tg_status,self._tg_submit=status,submit
+        self._tg_submitted=False
         def send():
             if not self.active_port or not self._ui_engine_ok:
-                status.setText("ENGINE S4 OFFLINE — PENGATURAN TIDAK DIKIRIM")
-                return
-            tok, cid, port = token.text().strip(), chat.text().strip(), self.active_port
+                status.setText("ENGINE S4 OFFLINE — PENGATURAN TIDAK DIKIRIM");return
+            tok,cid,port=token.text().strip(),chat.text().strip(),self.active_port
             if not tok or not cid:
-                status.setText("ISI TOKEN BOT DAN CHAT ID"); return
-            self._tg_submitted = True
-            submit.setEnabled(False); status.setText("MENGIRIM PESAN UJI...")
-            threading.Thread(target=self._telegram_submit_bg, args=(port, tok, cid, generation), daemon=True).start()
+                status.setText("ISI TOKEN BOT DAN CHAT ID");return
+            self._tg_submitted=True;self._tg_fetch_seq+=1
+            submit.setEnabled(False);status.setText("MENGIRIM PESAN UJI...")
+            threading.Thread(target=self._telegram_submit_bg,args=(port,tok,cid,generation,name.text().strip()),daemon=True).start()
         submit.clicked.connect(send)
         if self.active_port and self._ui_engine_ok:
-            threading.Thread(target=self._telegram_status_bg, args=(self.active_port, generation), daemon=True).start()
-        else:
-            status.setText("ENGINE S4 OFFLINE")
-        dlg.exec()
-        token.clear(); chat.clear()
-        self._tg_dlg = None
+            self._telegram_refresh()
+        else:status.setText("ENGINE S4 OFFLINE")
+        dlg.exec();token.clear();chat.clear();self._tg_dlg=None
 
-    def _telegram_status_bg(self, port, generation):
-        body, code = self.client._get(port, "/api/telegram_status", timeout=3)
-        try: result = json.loads(body) if code == 200 else {"state":"STATUS TIDAK TERSEDIA"}
-        except ValueError: result = {"state":"STATUS TIDAK TERSEDIA"}
-        result["generation"] = generation
-        self.sig.telegram_status.emit(result)
+    def _telegram_refresh(self):
+        if not getattr(self,"_tg_dlg",None) or not self.active_port or not self._ui_engine_ok:return
+        self._tg_fetch_seq+=1
+        threading.Thread(target=self._telegram_status_bg,args=(self.active_port,self._tg_generation,self._tg_fetch_seq),daemon=True).start()
+
+    def _telegram_status_bg(self, port, generation, seq):
+        body,code=self.client._get(port,"/api/telegram_status",timeout=3)
+        try:result=json.loads(body) if code==200 else {"state":"STATUS TIDAK TERSEDIA"}
+        except ValueError:result={"state":"STATUS TIDAK TERSEDIA"}
+        result["generation"]=generation;result["seq"]=seq;self.sig.telegram_status.emit(result)
 
     def _telegram_status(self, result):
-        if getattr(self, "_tg_dlg", None) and result.get("generation") == self._tg_generation and not self._tg_submitted:
-            self._tg_status.setText(str(result.get("state", "STATUS TIDAK TERSEDIA")))
+        if not getattr(self,"_tg_dlg",None) or result.get("generation")!=self._tg_generation or result.get("seq")!=self._tg_fetch_seq or self._tg_submitted:return
+        lay=self._tg_list
+        while lay.count():
+            item=lay.takeAt(0)
+            if item.widget():item.widget().deleteLater()
+        links=result.get("connections") or []
+        if not links:lay.addWidget(QLabel("BELUM ADA SAMBUNGAN"))
+        for link in links:
+            row=QWidget();box=QHBoxLayout(row);box.setContentsMargins(3,3,3,3)
+            info=QLabel("%s  |  %s\n%s · %s" % (link.get("name","—"),link.get("chat_masked","—"),
+                   "AKTIF" if link.get("enabled") else "NONAKTIF",link.get("state","—")))
+            info.setTextFormat(Qt.PlainText);info.setWordWrap(True);box.addWidget(info,1)
+            toggle=QPushButton("MATIKAN" if link.get("enabled") else "AKTIFKAN")
+            delete=QPushButton("HAPUS"); ident=link.get("id")
+            toggle.clicked.connect(lambda _checked=False, i=ident, a=('disable' if link.get('enabled') else 'enable'):self._telegram_change(i,a))
+            delete.clicked.connect(lambda _checked=False, i=ident:self._telegram_change(i,'delete'))
+            box.addWidget(toggle);box.addWidget(delete);lay.addWidget(row)
+        lay.addStretch(1)
+        if not links or self._tg_status.text()=="MEMERIKSA STATUS...":
+            self._tg_status.setText(str(result.get("state","STATUS TIDAK TERSEDIA")))
 
-    def _telegram_submit_bg(self, port, token, chat, generation):
-        body, code = self.client._post(port, "/api/telegram_submit", {"token":token, "chat_id":chat}, timeout=15)
-        try: result = json.loads(body) if code == 200 else {"ok":False,"message":"ENGINE TIDAK MERESPONS"}
-        except ValueError: result = {"ok":False,"message":"RESPONS TIDAK VALID"}
-        result["generation"] = generation
-        self.sig.telegram_done.emit(result)
+    def _telegram_change(self, ident, action):
+        if self._tg_submitted or not self.active_port or not self._ui_engine_ok:return
+        if action=='delete' and QMessageBox.question(self._tg_dlg,"Hapus sambungan", "Hapus sambungan Telegram ini?",QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self._tg_submitted=True;self._tg_fetch_seq+=1;self._tg_submit.setEnabled(False)
+        self._tg_status.setText("MENYIMPAN PERUBAHAN...")
+        threading.Thread(target=self._telegram_change_bg,args=(self.active_port,ident,action,self._tg_generation),daemon=True).start()
+
+    def _telegram_change_bg(self,port,ident,action,generation):
+        body,code=self.client._post(port,"/api/telegram_change",{"id":ident,"action":action},timeout=5)
+        try:result=json.loads(body) if code==200 else {"ok":False,"message":"ENGINE TIDAK MERESPONS"}
+        except ValueError:result={"ok":False,"message":"RESPONS TIDAK VALID"}
+        result['generation']=generation;result['operation']='change';self.sig.telegram_done.emit(result)
+
+    def _telegram_submit_bg(self, port, token, chat, generation, name=''):
+        body,code=self.client._post(port,"/api/telegram_submit",{"token":token,"chat_id":chat,"name":name},timeout=15)
+        try:result=json.loads(body) if code==200 else {"ok":False,"message":"ENGINE TIDAK MERESPONS"}
+        except ValueError:result={"ok":False,"message":"RESPONS TIDAK VALID"}
+        result['generation']=generation;result['operation']='submit';self.sig.telegram_done.emit(result)
 
     def _telegram_done(self, result):
-        if not getattr(self, "_tg_dlg", None) or result.get("generation") != self._tg_generation: return
-        self._tg_submit.setEnabled(True)
-        self._tg_status.setText(str(result.get("message", "GAGAL")))
-        if result.get("ok"):
-            self._tg_token.clear(); self._tg_chat.clear()
+        if not getattr(self,"_tg_dlg",None) or result.get("generation")!=self._tg_generation:return
+        self._tg_submitted=False;self._tg_submit.setEnabled(True)
+        self._tg_status.setText(str(result.get("message","GAGAL")))
+        if result.get("ok") and result.get('operation')=='submit':
+            self._tg_token.clear();self._tg_chat.clear();self._tg_name.clear()
+        self._telegram_refresh()
 
     def _halt(self):
         # Toggle tidak idempotent: hanya kirim satu kali ke engine aktif,
