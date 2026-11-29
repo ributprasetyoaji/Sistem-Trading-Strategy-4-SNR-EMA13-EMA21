@@ -654,47 +654,80 @@ class Scanlines(QWidget):
             y += 3
 
 
-class SessionCompact(QWidget):
-    """4 sesi dalam baris kompak: nama | status | bar progres."""
+class SessionProgress(QWidget):
+    """Progres jendela UTC indikatif, tanpa implikasi pasar broker buka."""
+    def __init__(self):
+        super().__init__()
+        self.fraction = 0.0
+        self.setFixedHeight(6)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
 
+    def set_fraction(self, fraction):
+        self.fraction = min(1.0, max(0.0, float(fraction)))
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self);p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen);p.setBrush(QColor("#2d3040"))
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 3, 3)
+        if self.fraction > 0:
+            p.setBrush(QColor(GRN))
+            p.drawRoundedRect(QRectF(0, 0, self.width() * self.fraction,
+                                     self.height()), 3, 3)
+        p.end()
+
+
+class SessionCompact(QWidget):
+    """Panel informasi sesi: UTC tetap; status hanya indikatif."""
     def __init__(self, dash):
         super().__init__()
         self.dash = dash
-        self.setMinimumHeight(68)
+        self.setFixedWidth(360)
+        layout=QVBoxLayout(self);layout.setContentsMargins(14,10,14,12);layout.setSpacing(6)
+        _popup_heading(layout, "session", "SESION MARKET", "Informasi Sesi Pasar")
+        self.time_label=_popup_text("WIB SEKARANG: --:--", 8, GOLD, True)
+        layout.addWidget(self.time_label)
+        self.rows={}
+        for name in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK"):
+            box=QFrame();box.setObjectName("popuprow")
+            outer=QVBoxLayout(box);outer.setContentsMargins(10,7,10,8);outer.setSpacing(6)
+            row=QHBoxLayout();row.setSpacing(9)
+            row.addWidget(InfoIcon("clock", 24))
+            row.addWidget(_popup_text(name, 9, TX, True),1)
+            status=_popup_text("--", 8, DIM, True, True);status.setMinimumWidth(70)
+            row.addWidget(status);outer.addLayout(row)
+            bar=SessionProgress();outer.addWidget(bar)
+            layout.addWidget(box);self.rows[name]=(status,bar)
+        layout.addSpacing(3);layout.addWidget(_popup_divider());layout.addSpacing(2)
+        note=_popup_text("JADWAL UTC INDIKATIF · TANPA DST / LIBUR BROKER",7,DIM,False,True)
+        note.setWordWrap(True);layout.addWidget(note)
+        info=_popup_text("BUKAN STATUS PASAR BROKER", 7, DIM, False, True)
+        layout.addWidget(info)
+        self.refresh()
 
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w = self.width()
-        y0 = 4
-        for k in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK"):
-            op, txt = self.dash.sess_info.get(k, (False, "--:--"))
-            p.setFont(sans(7, True))
-            p.setPen(QColor(TX))
-            p.drawText(QPointF(8, y0 + 8), k)
-            p.setFont(mono(7))
-            p.setPen(QColor(GRN if op else DIM))
-            p.drawText(QPointF(100, y0 + 8), txt)
-            a, z = SESSIONS_HRS[k]
-            ln = (z - a) if z >= a else (z + 24 - a)
-            cur = (self.dash.hr - a) if self.dash.hr >= a else \
-                (self.dash.hr + 24 - a)
-            f0 = cur / float(ln) if op and 0 <= cur < ln else 0.0
-            bx = 240
-            bw = w - bx - 10
-            if bw > 20:
-                p.setPen(QPen(QColor("#20222f"), 1))
-                p.setBrush(QBrush(QColor("#14141d")))
-                p.drawRoundedRect(QRectF(bx, y0 + 2, bw, 8), 4, 4)
-                if f0 > 0:
-                    g = QLinearGradient(bx, 0, bx + bw, 0)
-                    g.setColorAt(0.0, qcol(GRN, 110))
-                    g.setColorAt(1.0, QColor(GRN))
-                    p.setBrush(QBrush(g))
-                    p.setPen(Qt.NoPen)
-                    p.drawRoundedRect(QRectF(bx, y0 + 2,
-                                             max(6, bw * f0), 8), 4, 4)
-            y0 += 15
+    def refresh(self):
+        displayed_time = None
+        for name, (status, bar) in self.rows.items():
+            op, txt = self.dash.sess_info.get(name, (None, "OFFLINE"))
+            if op is True:
+                fg,bg,word="#071811","#2ee6a8","OPEN"
+                a,z=SESSIONS_HRS[name]
+                duration=(z-a) % 24
+                elapsed=(self.dash.hr-a) % 24
+                fraction=elapsed / float(duration) if duration and elapsed < duration else 0.0
+            elif op is False:
+                fg,bg,word="#e6e8f0","#555968","CLOSED"
+                fraction=0.0
+            else:
+                fg,bg,word="#e6e8f0","#555968","--"
+                fraction=0.0
+            status.setText(word)
+            status.setStyleSheet("color:%s;background:%s;border-radius:7px;font-size:8pt;"
+                                 "font-weight:bold;padding:3px 7px;" % (fg,bg))
+            bar.set_fraction(fraction)
+            if op is not None and txt:
+                displayed_time=txt
+        self.time_label.setText("WIB SEKARANG: %s" % (displayed_time or "--:--"))
 
 
 class Aurora(QWidget):
@@ -1579,6 +1612,16 @@ class InfoIcon(QWidget):
                 p.drawRoundedRect(QRectF(12, 29, 24, 13), 2, 2)
                 p.drawLine(QPointF(9, 44), QPointF(39, 44))
                 p.drawEllipse(QRectF(23, 34, 2, 2))
+        elif k == "session":
+            p.drawEllipse(QRectF(5, 4, 31, 31))
+            p.drawEllipse(QRectF(14, 4, 13, 31))
+            p.drawLine(QPointF(6, 15), QPointF(35, 15))
+            p.drawLine(QPointF(6, 24), QPointF(35, 24))
+            p.setBrush(QColor("#11131c"));p.drawEllipse(QRectF(27, 25, 16, 16));p.setBrush(Qt.NoBrush)
+            p.drawLine(QPointF(35, 28), QPointF(35, 33));p.drawLine(QPointF(35, 33), QPointF(39, 35))
+        elif k == "clock":
+            p.drawEllipse(QRectF(7, 7, 34, 34))
+            p.drawLine(QPointF(24, 13), QPointF(24, 24));p.drawLine(QPointF(24, 24), QPointF(32, 29))
         elif k == "phone":
             path = QPainterPath(); path.moveTo(12, 7); path.cubicTo(5, 10, 9, 23, 18, 31)
             path.cubicTo(27, 40, 39, 42, 41, 34); path.lineTo(32, 28); path.lineTo(27, 33)
@@ -1767,7 +1810,6 @@ class Dash(QWidget):
         self.btn_session = button("SESION MARKET", "session")
         self.sess_info = {}
         self.sessw = SessionCompact(self)
-        self.sessw.setMinimumWidth(330)
         self.sessw.setToolTip("Jam sesi indikatif UTC tetap; tidak memperhitungkan DST atau hari libur broker")
         self.menu_session = popup(self.btn_session, self.sessw)
 
@@ -2590,7 +2632,7 @@ class Dash(QWidget):
         self.lb_system_footer.setText("STATUS SISTEM TIDAK DIKETAHUI — OFFLINE")
         self.lb_modules_footer.setText("STATUS MODUL TIDAK DIKETAHUI — OFFLINE")
         self.sess_info = {k: (None, "OFFLINE") for k in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK")}
-        self.sessw.update()
+        self.sessw.refresh()
 
     def _chart_offline_notice(self, message):
         top = dict(getattr(self.chart, "top", {}) or {})
@@ -2877,10 +2919,12 @@ class Dash(QWidget):
         hh, mm = wib.tm_hour, wib.tm_min
         for k in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK"):
             v = (s.get("sessions") or {}).get(k) or {}
-            op = bool(v.get("open", False))
-            self.sess_info[k] = (op, "%02d:%02d WIB %s" % (
-                hh, mm, "(Open)" if op else "(Closed)"))
-        self.sessw.update()
+            op = v.get("open")
+            # Data hilang/beku bukan bukti pasar tutup.
+            if not isinstance(op, bool) or beku or s.get("engine_stale"):
+                op = None
+            self.sess_info[k] = (op, "%02d:%02d" % (hh, mm))
+        self.sessw.refresh()
 
         # Label bersumber status nyata, bukan contoh statis dari mockup.
         self.lb_system_footer.setText("MODE SIMULASI" if _sim_chart else "STATUS SISTEM TERKINI")
