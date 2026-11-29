@@ -762,7 +762,7 @@ class CommandCenter:
         if self.s2_on:
             # WPR 6 TF (H4,H1,M30,M15,M5,M1) + ADX/ATR M5 -- cc_strategy2
             out["m30"] = b.copy_rates(sym, "M30", 100)
-            out["h1"] = b.copy_rates(sym, "H1", 100)
+            out["h1"] = b.copy_rates(sym, "H1", 200)  # EMA120 HL2 + warmup
             out["h4"] = b.copy_rates(sym, "H4", 60)
             # v3.81 RIWAYAT DALAM: ganti m15 dgn cache deep (fingerprint
             # DB memakai window besar; pipeline live tetap pakai ekor)
