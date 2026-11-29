@@ -40,11 +40,11 @@ def test_actual_drag_both_directions_and_fit(app):
         c._zoom_step(1);c._zoom_step(1);z=c.zoom
         c.mx=c.my=-1;before=c.grab().toImage()
         drag(c,100,180)
-        assert c.pan_y==pytest.approx(80/(300-26)) and c.zoom==z
+        assert c.pan_y==pytest.approx(80/(c._price_height()-26)) and c.zoom==z
         assert c._drag_y is None
         c.mx=c.my=-1;after=c.grab().toImage();assert before!=after
         drag(c,180,100);assert c.pan_y==pytest.approx(0)
-        drag(c,180,100);assert c.pan_y==pytest.approx(-80/(300-26))
+        drag(c,180,100);assert c.pan_y==pytest.approx(-80/(c._price_height()-26))
         drag(c,100,200);assert c.pan_y!=0
         c._zoom_step(0);assert c.zoom==1 and c.pan_y==0
     finally:c.close()

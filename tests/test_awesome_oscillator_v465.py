@@ -38,13 +38,13 @@ def test_hasil_constant_dan_arah_warna_bukan_tanda():
 
 def test_ao_menggunakan_riwayat_penuh_sebelum_zoom(app):
     d=SimpleNamespace(tf='M15',lb_chsym=Label(),lb_chpx=Label(),lb_chpct=Label(),_aph=False)
-    c=Q.Chart(d);ao=Q.AwesomePanel(c);c.ao_panel=ao
-    rows=candles(500);c.resize(900,300);ao.resize(900,92)
+    c=Q.Chart(d)
+    rows=candles(500);c.resize(900,300)
     try:
         c.set_top({'symbol':'XAUUSD','ohlc':rows})
         expected=Q._awesome_series(rows)
-        assert ao.values==expected and len(ao.values)==500
-        assert ao.values[-260] is not None
+        assert c.ao_values==expected and len(c.ao_values)==500
+        assert c.ao_values[-260] is not None
         assert Q._awesome_series(rows[-260:])[0] is None
         for zoom in (1.,1.25,2.,6.,12.):
             c.zoom=zoom
@@ -52,10 +52,10 @@ def test_ao_menggunakan_riwayat_penuh_sebelum_zoom(app):
             vis2,step2,cw2=Q._chart_x_geometry(260,zoom,900)
             assert (vis,step,cw)==(vis2,step2,cw2)
             start=len(rows)-min(260,vis)
-            assert ao.values[start:]==expected[start:]
-            assert not ao.grab().isNull()
-        assert ao.values==expected and c.top['ohlc']==rows
-    finally:c.close();ao.close()
+            assert c.ao_values[start:]==expected[start:]
+            assert not c.grab().isNull()
+        assert c.ao_values==expected and c.top['ohlc']==rows
+    finally:c.close()
 
 
 def test_wheel_pan_tf_dan_layout(app,monkeypatch):
@@ -65,16 +65,17 @@ def test_wheel_pan_tf_dan_layout(app,monkeypatch):
         d.chart.set_top({'symbol':'XAUUSD','ohlc':candles(140)})
         for w,h in ((1024,740),(1306,824),(1566,900)):
             d.resize(w,h);app.processEvents()
-            assert d.chart.width()==d.ao_chart.width()
-            assert not d.chart.geometry().intersects(d.ao_chart.geometry())
-            assert d.chart.height()>=120 and d.ao_chart.height()>=68
+            assert not hasattr(d,'ao_chart')
+            assert 120 <= d.chart._price_height() < d.chart.height()
+            assert 58 <= d.chart.height()-d.chart._price_height() <= 86
+            assert d.chart.geometry().bottom() < d.chart.parentWidget().height()
         e=QWheelEvent(QPointF(100,40),QPointF(100,40),QPoint(),QPoint(0,120),Qt.NoButton,Qt.NoModifier,Qt.NoScrollPhase,False)
-        QApplication.sendEvent(d.ao_chart,e);assert d.chart.zoom==pytest.approx(1.25)
-        vals=list(d.ao_chart.values);d.chart.pan_y=.5;d.chart.update();app.processEvents()
-        assert d.ao_chart.values==vals
+        QApplication.sendEvent(d.chart,e);assert d.chart.zoom==pytest.approx(1.25)
+        vals=list(d.chart.ao_values);d.chart.pan_y=.5;d.chart.update();app.processEvents()
+        assert d.chart.ao_values==vals
         d.chart._zoom_step(0);assert d.chart.zoom==1 and d.chart.pan_y==0
         d.chart._zoom_step(1);d._set_tf('H4');assert d.chart.zoom==1
         d.chart.set_top({'symbol':'XAUUSD','ohlc':candles(20)})
-        assert len(d.ao_chart.values)==20 and all(x is None for x in d.ao_chart.values)
-        assert not d.ao_chart.grab().isNull()
+        assert len(d.chart.ao_values)==20 and all(x is None for x in d.chart.ao_values)
+        assert not d.chart.grab().isNull()
     finally:d.close()

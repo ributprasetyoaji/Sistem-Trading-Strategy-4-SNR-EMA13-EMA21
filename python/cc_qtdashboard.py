@@ -1314,8 +1314,15 @@ class Chart(QWidget):
         self.zoom = 1.0             # v4.52 (user): 1.0 = lihat semua
         self.pan_y = 0.0            # pergeseran relatif terhadap tinggi viewport
         self._drag_y = None
-        self.ao_panel = None
-        self.setToolTip("Scroll: zoom. Setelah zoom, tahan klik kiri dan geser atas/bawah. FIT: reset.")
+        self.ao_values = []
+        self.setToolTip("AO: SMA 5 dan SMA 34 pada HL/2. Scroll: zoom. "
+                        "Tahan klik kiri pada grafik harga untuk geser atas/bawah. FIT: reset.")
+
+    def _price_height(self):
+        """Ruang harga dan AO berbagi widget chart, tanpa panel baru."""
+        total = self.height()
+        ao_height = min(86, max(58, int(total * 0.24)))
+        return max(1, total - ao_height)
 
     def _reset_pan(self):
         self.pan_y = 0.0
@@ -1329,8 +1336,7 @@ class Chart(QWidget):
         if old_symbol and new_symbol and old_symbol != new_symbol:
             self._reset_pan()
         self.top = new
-        if self.ao_panel is not None:
-            self.ao_panel.set_data(self.top.get("ohlc") or [])
+        self.ao_values = _awesome_series(self.top.get("ohlc") or [])
         d = self.dash
         d.lb_chsym.setText(self.top.get("symbol", "-"))
         self.update()
@@ -1346,8 +1352,6 @@ class Chart(QWidget):
                                       (1.25 if dir0 > 0 else 1.0 / 1.25)))
         if self.zoom <= 1.0:
             self._reset_pan()
-        if self.ao_panel is not None:
-            self.ao_panel.update()
         self.update()
 
     def wheelEvent(self, e):
@@ -1361,7 +1365,7 @@ class Chart(QWidget):
         if (e.button() == Qt.LeftButton and self.zoom > 1.0 and
                 len(self.top.get("ohlc") or []) >= 2 and
                 0 <= pos.x() < self.width() - 56 and
-                8 <= pos.y() < self.height() - 18):
+                8 <= pos.y() < self._price_height() - 18):
             self._drag_y = pos.y()
             self.setCursor(Qt.ClosedHandCursor)
             e.accept()
@@ -1374,7 +1378,7 @@ class Chart(QWidget):
             if e.buttons() & Qt.LeftButton and self.zoom > 1.0:
                 delta = self.my - self._drag_y
                 self.pan_y = max(-20.0, min(20.0, self.pan_y +
-                                            delta / float(max(1, self.height() - 26))))
+                                            delta / float(max(1, self._price_height() - 26))))
                 self._drag_y = self.my
             else:
                 self._drag_y = None
@@ -1399,7 +1403,7 @@ class Chart(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         top = self.top
         ohlc = top.get("ohlc") or []
-        W, H = self.width(), self.height()
+        W, H = self.width(), self._price_height()
         p.fillRect(self.rect(), QColor("#0a0a11"))
         try:
             last = float(ohlc[-1][4])
@@ -1420,7 +1424,8 @@ class Chart(QWidget):
         if len(ohlc) < 2:
             p.setPen(QColor(DIM)); p.setFont(sans(8))
             msg = top.get("chart_message") or "menunggu data candle..."
-            p.drawText(self.rect(), Qt.AlignCenter, msg)
+            p.drawText(QRectF(0, 0, W, H), Qt.AlignCenter, msg)
+            self._paint_awesome(p, H)
             return
         R = 56
         PW = W - R
@@ -1667,79 +1672,58 @@ class Chart(QWidget):
             p.drawRoundedRect(QRectF(6, 6, pr, 16), 4, 4)
             p.setPen(QColor(GRN if up else RED)); p.setFont(mono(7))
             p.drawText(QPointF(14, 17), info)
+        self._paint_awesome(p, H)
 
-
-class AwesomePanel(QWidget):
-    """Histogram AO pada panel terpisah, sejajar dan terikat zoom chart."""
-    def __init__(self, chart):
-        super().__init__()
-        self.chart = chart
-        self.ohlc = []
-        self.values = []
-        self.setFixedHeight(92)
-        self.setToolTip("Awesome Oscillator: SMA 5(HL/2) − SMA 34(HL/2). "
-                        "Hijau naik, merah turun. Scroll untuk zoom chart.")
-
-    def set_data(self, ohlc):
-        self.ohlc = ohlc
-        self.values = _awesome_series(ohlc)
-        self.update()
-
-    def wheelEvent(self, event):
-        delta = event.angleDelta().y()
-        if delta:
-            self.chart._zoom_step(1 if delta > 0 else -1)
-            event.accept()
-        else:
-            super().wheelEvent(event)
-
-    def paintEvent(self, _event):
-        p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
-        W,H=self.width(),self.height();PW=W-56
-        p.fillRect(self.rect(), QColor("#0a0a11"))
-        p.setPen(QPen(QColor("#303047"), 1));p.drawLine(QPointF(0,0),QPointF(W,0))
-        p.setFont(sans(8,True));p.setPen(QColor(GOLD))
-        p.drawText(QPointF(10,15),"AWESOME OSCILLATOR (5, 34)")
-        if len(self.values) < 34:
-            p.setFont(sans(7));p.setPen(QColor(DIM))
-            p.drawText(QPointF(10,38),"Menunggu data: %d / 34 candle" % len(self.values))
-            return
-        # Sama dengan Chart: 260 candle terakhir sesudah indikator dihitung.
-        n_full = min(260, len(self.ohlc))
-        vis, step, cw = _chart_x_geometry(n_full, self.chart.zoom, W)
-        start = len(self.ohlc) - min(n_full, vis)
-        visible = self.values[start:]
-        finite = [v for v in visible if v is not None and math.isfinite(v)]
-        if not finite:
-            p.setFont(sans(7));p.setPen(QColor(DIM))
-            p.drawText(QPointF(10,38),"Nilai AO belum tersedia di viewport")
-            return
-        latest = self.values[-1]
-        if latest is not None and math.isfinite(latest):
-            p.setFont(mono(7,True));p.setPen(QColor(TX))
-            p.drawText(QPointF(215,15),"%+.5f" % latest)
-        lo,hi=min(min(finite),0.0),max(max(finite),0.0)
-        if hi <= lo:
-            lo,hi=-1.0,1.0
-        pad=(hi-lo)*0.08;lo-=pad;hi+=pad
-        y0,y1=22.0,float(H-7)
-        def y(value):return y0 + (hi-value) * (y1-y0) / (hi-lo)
-        zero=y(0.0)
-        p.setPen(QPen(QColor("#51566b"),1));p.drawLine(QPointF(0,zero),QPointF(PW,zero))
-        p.setFont(mono(6));p.setPen(QColor(DIM))
-        p.drawText(QPointF(PW+5,zero+3),"0")
-        offset=(step-cw)/2.0
-        p.save();p.setClipRect(QRectF(0,y0,PW,y1-y0))
-        for i,value in enumerate(visible):
-            if value is None or not math.isfinite(value):
-                continue
-            absolute = start+i
-            prev = self.values[absolute-1] if absolute>0 else None
-            col = _ao_color(value, prev)
-            yy=y(value)
-            p.setPen(Qt.NoPen);p.setBrush(QColor(col))
-            p.drawRect(QRectF(4+i*step+offset, min(yy,zero), cw, max(1.0,abs(zero-yy))))
-        p.restore();p.end()
+    def _paint_awesome(self, p, price_height):
+        """Gambar histogram di dalam area bawah widget Chart yang sama."""
+        p.save()
+        try:
+            p.translate(0, price_height)
+            W,H=self.width(),self.height()-price_height;PW=W-56
+            p.setPen(QPen(QColor("#303047"), 1));p.drawLine(QPointF(0,0),QPointF(W,0))
+            p.setFont(sans(8,True));p.setPen(QColor(GOLD))
+            p.drawText(QPointF(10,15),"AWESOME OSCILLATOR (5, 34)")
+            if len(self.ao_values) < 34:
+                p.setFont(sans(7));p.setPen(QColor(DIM))
+                p.drawText(QPointF(10,38),"Menunggu data: %d / 34 candle" % len(self.ao_values))
+                return
+            rows=self.top.get("ohlc") or []
+            n_full=min(260,len(rows))
+            vis,step,cw=_chart_x_geometry(n_full,self.zoom,W)
+            start=len(rows)-min(n_full,vis)
+            visible=self.ao_values[start:]
+            finite=[v for v in visible if v is not None and math.isfinite(v)]
+            if not finite:
+                p.setFont(sans(7));p.setPen(QColor(DIM))
+                p.drawText(QPointF(10,38),"Nilai AO belum tersedia di viewport")
+                return
+            latest=self.ao_values[-1]
+            if latest is not None and math.isfinite(latest):
+                p.setFont(mono(7,True));p.setPen(QColor(TX))
+                p.drawText(QPointF(215,15),"%+.5f" % latest)
+            lo,hi=min(min(finite),0.0),max(max(finite),0.0)
+            if hi <= lo:
+                lo,hi=-1.0,1.0
+            pad=(hi-lo)*0.08;lo-=pad;hi+=pad
+            y0,y1=22.0,float(H-7)
+            def y(value):return y0+(hi-value)*(y1-y0)/(hi-lo)
+            zero=y(0.0)
+            p.setPen(QPen(QColor("#51566b"),1));p.drawLine(QPointF(0,zero),QPointF(PW,zero))
+            p.setFont(mono(6));p.setPen(QColor(DIM))
+            p.drawText(QPointF(PW+5,zero+3),"0")
+            offset=(step-cw)/2.0
+            p.save();p.setClipRect(QRectF(0,y0,PW,y1-y0))
+            for i,value in enumerate(visible):
+                if value is None or not math.isfinite(value):
+                    continue
+                absolute=start+i
+                prev=self.ao_values[absolute-1] if absolute>0 else None
+                yy=y(value)
+                p.setPen(Qt.NoPen);p.setBrush(QColor(_ao_color(value,prev)))
+                p.drawRect(QRectF(4+i*step+offset,min(yy,zero),cw,max(1.0,abs(zero-yy))))
+            p.restore()
+        finally:
+            p.restore()
 
 
 def _top_icon(name):
@@ -2205,9 +2189,6 @@ class Dash(QWidget):
         pl.addWidget(bar)
         self.chart = Chart(self)
         pl.addWidget(self.chart, 1)
-        self.ao_chart = AwesomePanel(self.chart)
-        self.chart.ao_panel = self.ao_chart
-        pl.addWidget(self.ao_chart)
         left.addWidget(p, 1)
 
         # ---- 2. SCANNER ----
@@ -2425,11 +2406,8 @@ class Dash(QWidget):
         super().resizeEvent(e)
         if getattr(self, "scan", None):
             self.scan.setGeometry(self.rect())
-        if getattr(self, "ao_chart", None):
-            height = 68 if self.height() < 800 else 92
-            if self.ao_chart.height() != height:
-                self.ao_chart.setFixedHeight(height)
-            minimum = 150 if self.height() < 800 else (200 if self.height() < 900 else 280)
+        if getattr(self, "chart", None):
+            minimum = 220 if self.height() < 800 else 280
             if self.chart.minimumHeight() != minimum:
                 self.chart.setMinimumHeight(minimum)
         self._resize_header()
@@ -3227,7 +3205,6 @@ class Dash(QWidget):
             b0.setChecked(t0 == tf)
         self.chart.zoom = 1.0              # ganti TF = fit semua
         self.chart._reset_pan()
-        self.ao_chart.update()
         self._apply_cf(self.snap)          # refresh segera (snapshot ada)
 
     def _fetch_chart(self, sym, tf):
