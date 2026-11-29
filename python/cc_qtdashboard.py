@@ -1212,7 +1212,7 @@ _EMA8_C = "#128a45"       # EMA8 HIJAU TUA
 _BB_L_C = "#565b7a"       # BB upper/lower ABU-ABU TIPIS
 
 
-def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None):
+def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None, pan_y=0.0):
     """Viewport: zoom horizontal dan vertikal, terpusat harga terakhir.
 
     FIT memuat indikator dan SL/TP; zoom boleh memotong objek di luar layar.
@@ -1248,6 +1248,9 @@ def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None):
             core_span = max(abs(mid) * 0.002, 0.00002)
         half = core_span * 1.14 / (2.0 * zoom)
         lo, hi = mid - half, mid + half
+        # Pan positif menaikkan rentang harga: gambar mengikuti drag ke bawah.
+        shift = (hi - lo) * pan_y
+        lo, hi = lo + shift, hi + shift
     step = max(1.0, (width - 56 - 8) / float(len(rows)))
     cw = min(48.0, max(0.8, step * 0.72))
     return vis, lo, hi, step, cw
@@ -1275,9 +1278,22 @@ class Chart(QWidget):
         self.mx = self.my = -1
         self.top = {}
         self.zoom = 1.0             # v4.52 (user): 1.0 = lihat semua
+        self.pan_y = 0.0            # pergeseran relatif terhadap tinggi viewport
+        self._drag_y = None
+        self.setToolTip("Scroll: zoom. Setelah zoom, tahan klik kiri dan geser atas/bawah. FIT: reset.")
+
+    def _reset_pan(self):
+        self.pan_y = 0.0
+        self._drag_y = None
+        self.unsetCursor()
 
     def set_top(self, top):
-        self.top = top or {}
+        new = top or {}
+        old_symbol = self.top.get("symbol")
+        new_symbol = new.get("symbol")
+        if old_symbol and new_symbol and old_symbol != new_symbol:
+            self._reset_pan()
+        self.top = new
         d = self.dash
         d.lb_chsym.setText(self.top.get("symbol", "-"))
         self.update()
@@ -1291,6 +1307,8 @@ class Chart(QWidget):
         else:
             self.zoom = min(12.0, max(1.0, self.zoom *
                                       (1.25 if dir0 > 0 else 1.0 / 1.25)))
+        if self.zoom <= 1.0:
+            self._reset_pan()
         self.update()
 
     def wheelEvent(self, e):
@@ -1298,9 +1316,40 @@ class Chart(QWidget):
         if d0:
             self._zoom_step(1 if d0 > 0 else -1)
 
+    def mousePressEvent(self, e):
+        pos = e.position()
+        # Drag hanya pada area candle, bukan sumbu harga/waktu atau saat FIT.
+        if (e.button() == Qt.LeftButton and self.zoom > 1.0 and
+                len(self.top.get("ohlc") or []) >= 2 and
+                0 <= pos.x() < self.width() - 56 and
+                8 <= pos.y() < self.height() - 18):
+            self._drag_y = pos.y()
+            self.setCursor(Qt.ClosedHandCursor)
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
     def mouseMoveEvent(self, e):
         self.mx, self.my = e.position().x(), e.position().y()
+        if self._drag_y is not None:
+            if e.buttons() & Qt.LeftButton and self.zoom > 1.0:
+                delta = self.my - self._drag_y
+                self.pan_y = max(-20.0, min(20.0, self.pan_y +
+                                            delta / float(max(1, self.height() - 26))))
+                self._drag_y = self.my
+            else:
+                self._drag_y = None
+                self.unsetCursor()
         self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self._drag_y is not None:
+            self._drag_y = None
+            self.unsetCursor()
+            self.update()
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
 
     def leaveEvent(self, _e):
         self.mx = self.my = -1
@@ -1366,7 +1415,7 @@ class Chart(QWidget):
         n_full = len(ohlc)
         vis, lo, hi, step, cw = _chart_geometry(
             ohlc, (ema13, ema21, ema8, ema120, bbm, bbu, bbl, bbu3, bbl3),
-            self.zoom, W, top.get("sl"), top.get("tp"))
+            self.zoom, W, top.get("sl"), top.get("tp"), self.pan_y)
         if vis < n_full:
             ohlc = ohlc[-vis:]
         ema13 = ema13[-vis:] if ema13 else ema13
@@ -1512,26 +1561,27 @@ class Chart(QWidget):
                     p.drawText(QPointF(PW + 7, yy + 3), fmt(v, digits))
             except (TypeError, ValueError):
                 pass
-        ly = y(last)
-        pen3 = QPen(dcol, 1)
-        pen3.setStyle(Qt.CustomDashLine)
-        pen3.setDashPattern([1, 3])
-        p.setPen(pen3)
-        p.drawLine(QPointF(0, ly), QPointF(PW, ly))
-        p.setBrush(QBrush(dcol)); p.setPen(Qt.NoPen)
-        p.drawPolygon(QPolygonF([QPointF(2, ly), QPointF(8, ly - 4),
-                                 QPointF(8, ly + 4)]))
-        gpill = QLinearGradient(PW, 0, W, 0)
-        gpill.setColorAt(0.0, dcol)
-        gpill.setColorAt(1.0, mix(dcol, GOLD, 0.25))
-        p.setBrush(QBrush(gpill))
-        p.drawRoundedRect(QRectF(PW + 2, ly - 7, R - 4, 14), 7, 7)
-        p.setPen(QColor("#101014")); p.setFont(mono(6, True))
-        p.drawText(QPointF(PW + 7, ly + 3), fmt(last, digits))
-        if getattr(self.dash, "_aph", False):
-            p.setBrush(QBrush(qcol(dcol, 210)))
-            p.setPen(Qt.NoPen)
-            p.drawEllipse(QPointF(4 + (n - 1) * step + step / 2, ly), 2.6, 2.6)
+        if lo <= last <= hi:
+            ly = y(last)
+            pen3 = QPen(dcol, 1)
+            pen3.setStyle(Qt.CustomDashLine)
+            pen3.setDashPattern([1, 3])
+            p.setPen(pen3)
+            p.drawLine(QPointF(0, ly), QPointF(PW, ly))
+            p.setBrush(QBrush(dcol)); p.setPen(Qt.NoPen)
+            p.drawPolygon(QPolygonF([QPointF(2, ly), QPointF(8, ly - 4),
+                                     QPointF(8, ly + 4)]))
+            gpill = QLinearGradient(PW, 0, W, 0)
+            gpill.setColorAt(0.0, dcol)
+            gpill.setColorAt(1.0, mix(dcol, GOLD, 0.25))
+            p.setBrush(QBrush(gpill))
+            p.drawRoundedRect(QRectF(PW + 2, ly - 7, R - 4, 14), 7, 7)
+            p.setPen(QColor("#101014")); p.setFont(mono(6, True))
+            p.drawText(QPointF(PW + 7, ly + 3), fmt(last, digits))
+            if getattr(self.dash, "_aph", False):
+                p.setBrush(QBrush(qcol(dcol, 210)))
+                p.setPen(Qt.NoPen)
+                p.drawEllipse(QPointF(4 + (n - 1) * step + step / 2, ly), 2.6, 2.6)
         p.setPen(QColor("#565b7a")); p.setFont(mono(6))
         for i0 in (0, n // 3, n * 2 // 3, n - 1):
             t0 = _chart_time_label(ohlc[i0][0], tfv, top.get("chart_source_kind"))
@@ -2025,8 +2075,7 @@ class Dash(QWidget):
             bz = QPushButton(lab)
             bz.setObjectName("tabbtn")
             bz.setCursor(Qt.PointingHandCursor)
-            bz.setToolTip("Zoom in/out chart (atau scroll mouse di chart);"
-                          " FIT = lihat semua")
+            bz.setToolTip("Scroll / + / -: zoom. Tahan klik kiri pada chart untuk geser atas/bawah; FIT reset.")
             bz.clicked.connect(
                 lambda _c=False, z0=dz: self.chart._zoom_step(z0))
             bl2.addWidget(bz)
@@ -3054,7 +3103,8 @@ class Dash(QWidget):
         self.lb_chtf.setText(" %s " % tf)
         for t0, b0 in self._tf_btns.items():
             b0.setChecked(t0 == tf)
-        self.chart.zoom = 1.0              # v4.52: ganti TF = fit semua
+        self.chart.zoom = 1.0              # ganti TF = fit semua
+        self.chart._reset_pan()
         self._apply_cf(self.snap)          # refresh segera (snapshot ada)
 
     def _fetch_chart(self, sym, tf):
