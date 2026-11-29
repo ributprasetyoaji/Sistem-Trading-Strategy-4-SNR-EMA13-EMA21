@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 
 RATE_IDR_PER_USD = Decimal('18000')
 INITIAL_STOP_IDR = Decimal('270000')
-DAILY_LOSS_IDR = Decimal('510000')
+DAILY_LOSS_IDR = Decimal('810000')
 
 
 def _number(value):

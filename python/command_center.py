@@ -55,6 +55,7 @@ import cc_scanner                                     # noqa: E402
 import cc_strategy3 as cc_strategy2                   # noqa: E402  (S3 TEMPLATE)
 import github_hist                                    # noqa: E402
 from cc_telegram_s4 import Telegram                  # noqa: E402
+from cc_s4_schedule import ScheduleStore              # noqa: E402
 
 
 def _disk_free_mb(path="."):
@@ -180,6 +181,7 @@ class CommandCenter:
         self.log_lines = []       # [{ts,tag,msg}]
         self.status_lock = threading.Lock()
         self.telegram = Telegram()
+        self.schedule = ScheduleStore()  # hanya menyimpan; trading belum aktif
         self._last_mt5_try = 0.0
         self._last_close_ts = 0.0
         self._rate_ts = 0.0

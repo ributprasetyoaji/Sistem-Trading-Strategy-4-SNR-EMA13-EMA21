@@ -277,6 +277,8 @@ class EngineClient(object):
         try:
             with self._opener.open(req, timeout=timeout) as r:
                 return r.read().decode("utf-8", "ignore"), r.status
+        except urllib.error.HTTPError as e:
+            return e.read().decode("utf-8", "ignore"), e.code
         except Exception:
             return "", 0
 
@@ -562,7 +564,7 @@ class HeroBar(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("panel")
-        self.setFixedHeight(50)
+        self.setFixedHeight(78)
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -1954,9 +1956,13 @@ class Dash(QWidget):
 
         # Header kompak: informasi tinggal di popup, tidak ada baris kosong.
         hero = HeroBar()
-        hl = QHBoxLayout(hero)
-        hl.setContentsMargins(8, 4, 8, 4)
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(8, 3, 8, 3)
+        hero_layout.setSpacing(0)
+        hl = QHBoxLayout()
+        hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(3)
+        hero_layout.addLayout(hl)
         hl.addWidget(Crown())
         hl.addWidget(GoldText("RBT FX", 14))
         divider=QFrame();divider.setFixedSize(1,26)
@@ -2065,6 +2071,27 @@ class Dash(QWidget):
         self.lb_clock.setFont(mono(10, True))
         self.lb_clock.setStyleSheet("color:%s;font-size:10pt;font-weight:bold;background:transparent;" % GOLD)
         hl.addWidget(self.lb_clock)
+        # Baris jadwal terpisah agar semua menu tetap terbaca di lebar 1024.
+        schedule_row = QHBoxLayout(); schedule_row.setSpacing(3)
+        schedule_row.addStretch(1)
+        def schedule_menu(label, subtitle, kind):
+            b = QPushButton(label); b.setObjectName("topmenu")
+            b.setIcon(_top_icon("session")); b.setIconSize(QSize(16,16))
+            schedule_row.addWidget(b)
+            panel=QWidget(); panel.setFixedWidth(345)
+            lay=QVBoxLayout(panel);lay.setContentsMargins(14,10,14,10);lay.setSpacing(6)
+            _popup_heading(lay, "news" if kind == "news" else "calendar", label, subtitle, False)
+            warning=_popup_text("PENYIMPANAN DRAFT • FILTER BELUM AKTIF", 8, AMBER, True)
+            warning.setWordWrap(True);lay.addWidget(warning)
+            desc=_popup_text("Isi manual dalam WIB. Data belum digunakan untuk order atau penutupan posisi.", 8, TX)
+            desc.setWordWrap(True);lay.addWidget(desc)
+            edit=QPushButton("ISI / LIHAT JADWAL");edit.setObjectName("topmenu");lay.addWidget(edit)
+            menu=popup(b,panel)
+            edit.clicked.connect(lambda: (menu.hide(), self._edit_schedule(kind)))
+            return b, menu
+        self.btn_news,self.menu_news=schedule_menu("SCHEDULE NEWS", "Jadwal seluruh impact", "news")
+        self.btn_weekend,self.menu_weekend=schedule_menu("SCHEDULE WEEKEND", "Jadwal per pair", "weekend")
+        hero_layout.addLayout(schedule_row)
         root.addWidget(hero)
 
         self.aurora = Aurora(self)
@@ -2421,7 +2448,7 @@ class Dash(QWidget):
         if getattr(self, "scan", None):
             self.scan.setGeometry(self.rect())
         if getattr(self, "chart", None):
-            minimum = 220 if self.height() < 800 else 280
+            minimum = 200 if self.height() < 800 else 280
             if self.chart.minimumHeight() != minimum:
                 self.chart.setMinimumHeight(minimum)
         self._resize_header()
@@ -2561,6 +2588,75 @@ class Dash(QWidget):
 
     def _edit_lot(self, sym, cur, btn=None):
         self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
+
+    def _edit_schedule(self, kind):
+        """Editor penyimpanan draft saja. Tidak dipakai engine trading."""
+        ports=self._post_ports()
+        if not ports:
+            QMessageBox.warning(self, "JADWAL", "Engine S4 belum terverifikasi. Jadwal tidak dapat dimuat atau disimpan.")
+            return
+        port=ports[0]; body,code=self.client._get(port,"/api/s4_schedule")
+        try:
+            snapshot=json.loads(body)
+            if code!=200 or snapshot.get("error") or not isinstance(snapshot.get("revision"),int): raise ValueError()
+            data=snapshot["data"]; revision=snapshot["revision"]
+        except (ValueError,TypeError,KeyError):
+            QMessageBox.warning(self,"JADWAL","Jadwal tidak tersedia atau file rusak; tidak dapat ditimpa.")
+            return
+        dlg=QDialog(self);dlg.setWindowTitle("SCHEDULE " + kind.upper() + " — DRAFT")
+        dlg.resize(650,500)
+        dlg.setStyleSheet("QDialog{background:#10101a;color:#f0f1fa;} QLabel{color:#f0f1fa;} QLineEdit,QTextEdit{background:#090b13;color:#f0f1fa;border:1px solid #3a3851;padding:5px;} QPushButton{background:#252018;color:#e8c574;border:1px solid #b9954a;padding:6px;}")
+        v=QVBoxLayout(dlg)
+        note=QLabel("DRAFT: hanya penyimpanan. Jadwal BELUM mengendalikan entry atau penutupan posisi.")
+        note.setWordWrap(True);note.setStyleSheet("color:#ffc857;font-weight:bold;");v.addWidget(note)
+        text=QTextEdit();text.setAcceptRichText(False)
+        if kind=="news":
+            v.addWidget(QLabel("Periode kalender lengkap (tanggal WIB, YYYY-MM-DD)"))
+            dates=QHBoxLayout();start=QLineEdit(data['news']['start']);end=QLineEdit(data['news']['end'])
+            start.setPlaceholderText("Dari: YYYY-MM-DD");end.setPlaceholderText("Sampai: YYYY-MM-DD")
+            dates.addWidget(start);dates.addWidget(end);v.addLayout(dates)
+            info=QLabel("""Satu news per baris: tanggal | jam WIB | mata uang | nama
+Contoh: 2026-10-01 | 19:30 | USD | Data ekonomi
+Kosong berarti tidak ada news yang Anda masukkan, bukan bukti kalender lengkap.""")
+            text.setPlainText("\n".join("%s | %s | %s | %s"%(x['date'],x['time'],x['currency'],x['title']) for x in data['news']['events']))
+        else:
+            info=QLabel("""Satu pair per baris: PAIR | HARI TUTUP | JAM | HARI BUKA | JAM
+Contoh: XAUUSD | JUMAT | 22:00 | SENIN | 05:00
+Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
+            days=('SENIN','SELASA','RABU','KAMIS','JUMAT','SABTU','MINGGU')
+            text.setPlainText("\n".join(x['symbol']+' | 24/7' if x['always_open'] else '%s | %s | %s | %s | %s'%(x['symbol'],days[x['close_day']],x['close_time'],days[x['open_day']],x['open_time']) for x in data['weekend']))
+        info.setWordWrap(True);v.addWidget(info);v.addWidget(text,1)
+        status=QLabel("");status.setWordWrap(True);v.addWidget(status)
+        save=QPushButton("SIMPAN DRAFT");v.addWidget(save)
+        def do_save():
+            try:
+                lines=[x.strip() for x in text.toPlainText().splitlines() if x.strip()]
+                if kind=="news":
+                    events=[]
+                    for line in lines:
+                        fields=[x.strip() for x in line.split('|')]
+                        if len(fields)!=4: raise ValueError("Format news harus 4 kolom dipisah |")
+                        events.append(dict(zip(('date','time','currency','title'),fields)))
+                    data['news']={'start':start.text().strip(),'end':end.text().strip(),'events':events}
+                else:
+                    rows=[]
+                    for line in lines:
+                        fields=[x.strip().upper() for x in line.split('|')]
+                        if len(fields)==2 and fields[1]=='24/7':
+                            rows.append({'symbol':fields[0],'always_open':True,'close_day':0,'close_time':'00:00','open_day':0,'open_time':'00:00'})
+                        elif len(fields)==5:
+                            rows.append({'symbol':fields[0],'always_open':False,'close_day':days.index(fields[1]),'close_time':fields[2],'open_day':days.index(fields[3]),'open_time':fields[4]})
+                        else: raise ValueError("Format weekend harus 5 kolom atau PAIR | 24/7")
+                    data['weekend']=rows
+                response,status_code=self.client._post(port,'/api/s4_schedule',{'revision':revision,'data':data})
+                if status_code!=200:
+                    try: msg=json.loads(response).get('error','Gagal menyimpan')
+                    except (ValueError,AttributeError): msg='Gagal menyimpan atau koneksi terputus'
+                    raise ValueError(msg)
+                dlg.accept()
+            except (ValueError,TypeError,KeyError) as e:
+                status.setText("GAGAL: " + str(e))
+        save.clicked.connect(do_save);dlg.exec()
 
     def _open_settings(self):
         self._tg_generation += 1

@@ -108,9 +108,9 @@ def test_trailing_tidak_turun_dan_usd():
 
 def test_daily_loss_dari_equity_awal_bukan_peak():
     assert not M.daily_loss_hit(5_000_000,5_200_000,'IDR')
-    assert not M.daily_loss_hit(5_000_000,4_490_001,'IDR')
-    assert M.daily_loss_hit(5_000_000,4_490_000,'IDR')
-    assert M.daily_loss_hit(100, Decimal(100)-Decimal(510000)/Decimal(18000),'USD')
+    assert not M.daily_loss_hit(5_000_000,4_190_001,'IDR')
+    assert M.daily_loss_hit(5_000_000,4_190_000,'IDR')
+    assert M.daily_loss_hit(100, Decimal(100)-Decimal(810000)/Decimal(18000),'USD')
 
 
 @pytest.mark.parametrize('side',['SELL','BUY'])
