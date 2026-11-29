@@ -64,3 +64,46 @@ def test_missing_mt5_data_or_constants_block():
     assert not inspect(m)['account_checks']['connection']['ok']
     m=FakeMT5();m.SYMBOL_TRADE_MODE_FULL=None;m.ACCOUNT_TRADE_MODE_DEMO=None
     r=inspect(m);assert not r['account_checks']['demo_only']['ok'] and not r['symbol_checks']['trade_mode_full']['ok']
+
+
+def signal_mt5(side='SELL'):
+    from test_s4_candidate_preparation import samples,NOW
+    m=FakeMT5();m.TIMEFRAME_H1=16385;m.TIMEFRAME_M5=5;m.TIMEFRAME_M1=1
+    m.tick.time=NOW
+    h,m5,m1=samples(side);data={m.TIMEFRAME_H1:h,m.TIMEFRAME_M5:m5,m.TIMEFRAME_M1:m1}
+    m.rate_calls=[]
+    def get(sym,tf,start,count):
+        m.rate_calls.append((sym,tf,start,count));return deepcopy(data[tf])
+    m.copy_rates_from_pos=get
+    return m,NOW
+
+@pytest.mark.parametrize('side',['BUY','SELL'])
+def test_signal_shadow_reads_mt5_samples_no_orders(side):
+    from cc_s4_mt5_demo_preflight import inspect_demo_signal
+    m,now=signal_mt5(side);r=inspect_demo_signal(m,'XAUUSD','0.01',now=now)
+    assert r['signal']==side and not r['entry_enabled'] and not r['allow_live']
+    assert [x[3] for x in m.rate_calls]==[250,250,160]
+    assert r['reason']=='KANDIDAT_SAJA_BELUM_BOLEH_ORDER'
+
+def test_signal_shadow_real_account_and_unknown_positions_do_not_read_rates():
+    from cc_s4_mt5_demo_preflight import inspect_demo_signal
+    m,now=signal_mt5();m.account.trade_mode=2
+    r=inspect_demo_signal(m,'XAUUSD','0.01',now=now)
+    assert not m.rate_calls and r['signal'] is None and r['reason']=='PRECHECK_MT5_TIDAK_LULUS'
+    m,now=signal_mt5();m.positions_get=lambda:None
+    r=inspect_demo_signal(m,'XAUUSD','0.01',now=now)
+    assert not m.rate_calls and not r['entry_enabled']
+
+def test_signal_shadow_missing_stale_or_short_history_never_produces_signal():
+    from cc_s4_mt5_demo_preflight import inspect_demo_signal
+    from test_s4_candidate_preparation import samples
+    m,now=signal_mt5();m.copy_rates_from_pos=lambda *args:None
+    assert inspect_demo_signal(m,'XAUUSD','0.01',now=now)['reason']=='DATA_MT5_TIDAK_TERSEDIA_ATAU_TIDAK_VALID'
+    m,now=signal_mt5();h,m5,m1=samples('SELL')
+    for field in m1:m1[field]=m1[field][:-1]
+    data={m.TIMEFRAME_H1:h,m.TIMEFRAME_M5:m5,m.TIMEFRAME_M1:m1}
+    m.copy_rates_from_pos=lambda sym,tf,start,count:data[tf]
+    r=inspect_demo_signal(m,'XAUUSD','0.01',now=now)
+    assert r['signal'] is None and not r['entry_enabled']
+    for field in h:h[field]=h[field][-100:]
+    assert inspect_demo_signal(m,'XAUUSD','0.01',now=now)['signal'] is None

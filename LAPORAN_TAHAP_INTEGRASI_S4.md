@@ -24,9 +24,10 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 ## Pemeriksaan MT5 demo (hanya baca)
 
 - `python/cc_s4_mt5_demo_preflight.py` adalah diagnostik lokal mandiri, **bukan aktivasi**. Ia memeriksa terminal/akun tersambung, mode akun demo yang dibaca dari MT5, hedging, izin trading, mata uang dan equity, ketersediaan snapshot posisi, nama simbol, volume min/max/step, kesegaran tick dan spesifikasi SL dari broker tanpa nilai default. Tidak ada pemanggilan kirim/ubah/tutup order dan tidak mencetak nomor akun.
+- Opsi `--paper-signal` membaca H1, M5, M1 dari API MT5 dan menilai kandidat pada candle tertutup secara shadow; ia bukan engine entry dan tidak menerapkan atau membuktikan seluruh guard. H1/M5 diminta 250 candle karena EMA120 butuh cukup riwayat; scanner lama hanya meminta 100 candle H1. Gagal jika precheck demo tidak lengkap. Uji dilakukan dengan data sintetis dan API palsu.
 - Saat ini pemeriksaan MT5 diuji dengan objek API palsu; **belum diuji di terminal pengguna, demo broker, atau Windows**. Meski semua pemeriksaan lulus, `entry_enabled` dan `ready_to_trade` tetap `false`. Kode keluar program tetap nonzero sebab sistem belum siap order.
 - Setelah branch pengembangan tersedia pada komputer Windows yang menjalankan MT5 dan paket Python `MetaTrader5`, contoh pemeriksaan: `python python/cc_s4_mt5_demo_preflight.py XAUUSD 0.01`. Gunakan nama simbol broker persis; untuk USTEC volume 0,01 bisa ditolak bila minimum broker lebih tinggi. Jangan bagikan login, password atau token.
-- Screenshot pengguna menampilkan v4.76, pesan entry dan exit OFF dan balance/equity 0. Tampilan 0 saja tidak cukup untuk memastikan penyebab; perlu periksa status akun/terminal langsung. `main` dan VPS belum diubah.
+- Screenshot terbaru pengguna menampilkan v4.76, pesan entry dan exit OFF dan balance/equity Rp5.000.000. Angka tersebut belum membuktikan eksekusi atau memastikan sumbernya tanpa pemeriksaan langsung. `main` dan VPS belum diubah.
 
 ## Trace uji terisolasi
 
@@ -38,7 +39,7 @@ Akun dan seluruh posisi berikut adalah fiktif:
 4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
 5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
 
-Pengujian lengkap terakhir: **513 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+Pengujian lengkap terakhir: **517 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
 
 ## Masih wajib sebelum otomatis bisa diaktifkan
 

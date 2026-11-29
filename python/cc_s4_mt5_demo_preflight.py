@@ -108,10 +108,53 @@ def inspect_mt5(mt5, symbol, lot, now=None, max_tick_age=15):
     return result
 
 
+def inspect_demo_signal(mt5, symbol, lot, now=None):
+    """Evaluasi indikator dari data MT5 demo secara shadow, tanpa order.
+
+    Tidak menguji jadwal, risk ledger, ownership atau entry di broker.
+    Membaca timeframe langsung dan mengabaikan candle yang belum tertutup
+    di evaluator. Tidak mengaktifkan pair ataupun memodifikasi terminal.
+    """
+    from cc_s4_candidate import evaluate_candidate
+    stamp = time.time() if now is None else now
+    preflight = inspect_mt5(mt5, symbol, lot, now=stamp)
+    result = {'entry_enabled': False, 'allow_live': False,
+              'mode': 'SHADOW_BACA_SAJA', 'preflight': preflight,
+              'signal': None, 'reason': 'PRECHECK_MT5_TIDAK_LULUS'}
+    required = ('connection','demo_only','hedging','terminal_trading',
+                'account_trading','currency','equity','positions_snapshot')
+    symbol_required = ('symbol','trade_mode_full','volume','quote','stop_spec')
+    if not all(preflight['account_checks'].get(k, {}).get('ok') is True for k in required):
+        return result
+    if not all(preflight['symbol_checks'].get(k, {}).get('ok') is True for k in symbol_required):
+        return result
+    try:
+        rates = []
+        for name, count in (('TIMEFRAME_H1', 250), ('TIMEFRAME_M5', 250), ('TIMEFRAME_M1', 160)):
+            timeframe = getattr(mt5, name, None)
+            if type(timeframe) is not int:
+                raise ValueError('TIMEFRAME_TIDAK_TERSEDIA')
+            raw = mt5.copy_rates_from_pos(symbol, timeframe, 0, count)
+            if raw is None:
+                raise ValueError('DATA_MT5_TIDAK_TERSEDIA')
+            # Named numpy arrays pada MT5 atau dict daftar dalam tes.
+            rows = {field: list(raw[field]) for field in ('time','open','high','low','close')}
+            if not rows['time'] or any(len(v) != len(rows['time']) for v in rows.values()):
+                raise ValueError('DATA_MT5_TIDAK_VALID')
+            rates.append(rows)
+        candidate = evaluate_candidate(*rates, stamp)
+        result.update(signal=candidate.get('signal'), reason=candidate.get('reason'),
+                      signal_id=candidate.get('signal_id'))
+    except Exception:
+        result['reason'] = 'DATA_MT5_TIDAK_TERSEDIA_ATAU_TIDAK_VALID'
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description='Pemeriksaan lokal MT5 DEMO hanya baca; tidak menyalakan entry.')
     parser.add_argument('symbol', help='Nama simbol persis di MT5, contoh XAUUSD atau USTEC')
     parser.add_argument('lot', help='Lot manual yang ingin dicek, contoh 0.01')
+    parser.add_argument('--paper-signal', action='store_true', help='Baca candle MT5 untuk evaluasi sinyal indikatif; tetap tidak mengirim order')
     args = parser.parse_args()
     try:
         import MetaTrader5 as mt5
@@ -122,7 +165,7 @@ def main():
         print(json.dumps({'entry_enabled': False, 'error': 'MT5 tidak dapat dihubungkan; buka terminal demo terlebih dahulu.'}))
         return 2
     try:
-        result = inspect_mt5(mt5, args.symbol, args.lot)
+        result = inspect_demo_signal(mt5, args.symbol, args.lot) if args.paper_signal else inspect_mt5(mt5, args.symbol, args.lot)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         # Status program tetap nonzero: seluruh pengecekan baca bisa lulus,
         # tetapi itu bukan tanda mesin entry sudah siap.
