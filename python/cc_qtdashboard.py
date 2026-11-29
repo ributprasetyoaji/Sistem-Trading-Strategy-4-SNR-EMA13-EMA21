@@ -1434,14 +1434,14 @@ class Chart(QWidget):
         R = 56
         PW = W - R
         # ---- v4.50 (user): INDIKATOR DI CHART, semua di rataan HL/2 --
-        # EMA13 hijau (M1-M30), EMA21 orange (semua TF), EMA8 hijau tua +
-        # EMA120 merah tebal (H1 s.d. MN), BB(20, 2.1) semua TF.
+        # EMA13 hijau (M1-M30), EMA21 orange dan EMA8 hijau tua
+        # (semua TF M1-MN), EMA120 merah tebal (H1-MN), BB semua TF.
         tfv = getattr(self.dash, "tf", "M15") or "M15"
         higher = tfv in ("H1", "H4", "D1", "W1", "MN")
         srcv = _hl2(ohlc)
         ema13 = None if higher else _ema_series(srcv, 13)
         ema21 = _ema_series(srcv, 21)
-        ema8 = _ema_series(srcv, 8) if higher else None
+        ema8 = _ema_series(srcv, 8)
         ema120 = _ema_series(srcv, 120) if higher else None
         bbm, bbu, bbl = _bb_series(srcv, 20, 2.1)
         # v4.51 (user): BB kedua -- periode 20, SELISIH 3.000, semua TF
@@ -1585,7 +1585,7 @@ class Chart(QWidget):
             _poly(ema13, GRN, 1)                # EMA13 HIJAU (M1-M30)
         _poly(ema21, _EMA21_C, 1)               # EMA21 ORANGE (semua TF)
         if ema8 is not None:
-            _poly(ema8, _EMA8_C, 1)             # EMA8 HIJAU TUA (H1+)
+            _poly(ema8, _EMA8_C, 1)             # EMA8 HIJAU TUA (semua TF)
         if ema120 is not None:
             _poly(ema120, RED, 3)               # EMA120 MERAH TEBAL (H1+)
         p.restore()

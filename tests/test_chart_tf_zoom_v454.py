@@ -57,7 +57,7 @@ def test_paint_asli_pakai_indikator_yang_benar(tf, app, monkeypatch):
     d=SimpleNamespace(tf=tf, lb_chsym=Label(), lb_chpx=Label(), lb_chpct=Label(), _aph=False)
     c=Q.Chart(d); c.resize(900,300); c.set_top({'symbol':'XAUUSD','ohlc':rows,'digits':2})
     c.grab()
-    assert set(periods) == ({13,21} if tf in TFS[:4] else {8,21,120})
+    assert set(periods) == ({8,13,21} if tf in TFS[:4] else {8,21,120})
     assert set(bbs) == {(20,2.1),(20,3.0)}
     assert c.top['ohlc'] == rows
 
