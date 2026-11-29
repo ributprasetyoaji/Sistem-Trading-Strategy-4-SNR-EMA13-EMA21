@@ -18,6 +18,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from cc_config import CCConfig, CC_VERSION            # noqa: E402
 
+S4_HISTORY_REPO = "ributprasetyoaji/Sistem-Trading-Strategy-4-SNR-EMA13-EMA21"
+
+
+def _s4_cloud_allowed(hc):
+    """Cloud S4 hanya boleh ke repo S4; config lama S3 ditolak."""
+    return bool(hc.get("enabled", False)) and str(hc.get("repo") or "").lower() == S4_HISTORY_REPO.lower()
+
+
 def _eff_comm_usd(broker, cfg, usd_rate):
     """v3.x: komisi efektif USD/lot dgn DETEKSI model akun.
     Broker MT5 mendukung -> hasil deteksi (SPREAD=0, KOMISI=aktual).
@@ -38,6 +46,7 @@ import cc_scanner                                     # noqa: E402
 import cc_strategy3 as cc_strategy2                   # noqa: E402  (S3 TEMPLATE)
 import market_guard                                   # noqa: E402
 import github_hist                                    # noqa: E402
+from cc_telegram_s4 import Telegram                  # noqa: E402
 
 
 def _disk_free_mb(path="."):
@@ -197,6 +206,7 @@ class CommandCenter:
         self.scan = {}            # symbol -> hasil analyze
         self.log_lines = []       # [{ts,tag,msg}]
         self.status_lock = threading.Lock()
+        self.telegram = Telegram()
         self._last_mt5_try = 0.0
         self._last_close_ts = 0.0
         self._rate_ts = 0.0
@@ -281,7 +291,7 @@ class CommandCenter:
                                    "msg": msg})
             if len(self.log_lines) > 220:
                 self.log_lines = self.log_lines[-200:]
-        # v4.01: ERROR & PROTECT (halt harian, disk kritis, dll) -> TG
+        self.telegram.log(tag, msg)
     def _adapt_log(self, m):
         """Adapter: modul lama memanggil log("[TAG] pesan") satu argumen."""
         try:
@@ -476,13 +486,13 @@ class CommandCenter:
             self._prewarm_need.discard(want)
             return
         # ---- sumber 1: RESTORE CLOUD (GitHub) -- TTL anti-spam ----
-        if now - self._s3_cloud_try.get(want, 0.0) >= \
+        if _s4_cloud_allowed(hc) and now - self._s3_cloud_try.get(want, 0.0) >= \
                 float(hc.get("restore_retry_sec", 180.0)):
             self._s3_cloud_try[want] = now
             _t0 = time.time()
             try:
                 tok = github_hist.resolve_token(hc)
-                if tok and hc.get("enabled", True):
+                if tok and _s4_cloud_allowed(hc):
                     repo = hc.get("repo",
                                   github_hist.DEFAULTS["repo"])
                     branch = hc.get("branch", "main")
@@ -594,7 +604,7 @@ class CommandCenter:
         -> upload delta ringan.  TIDAK tergantung reload/start: engine
         hidup terus punsa backup tetap jalan."""
         hc = self.cfg.get("hist_cloud") or {}
-        if not hc.get("enabled", True):
+        if not _s4_cloud_allowed(hc):
             return
         every = float(hc.get("autosync_every_sec", 600.0) or 0.0)
         if every <= 0:
@@ -643,7 +653,7 @@ class CommandCenter:
           upload_min_hours) -> lalu delta lama dibersihkan."""
         try:
             tok = github_hist.resolve_token(hc)
-            if not tok or not hc.get("enabled", True):
+            if not tok or not _s4_cloud_allowed(hc):
                 return
             stf = os.path.join("data", "s3_hist_cloud.json")
             try:
@@ -1191,6 +1201,7 @@ class CommandCenter:
             "ts_wib": time.strftime("%Y-%m-%d %H:%M:%S",
                                     time.gmtime(time.time() + 7 * 3600)),
             "version": CC_VERSION,
+            "strategy_id": "S4",
             "strategy_empty": True,
             "terminal": (getattr(b, "kind", "MT5")
                      if (b and not b.is_sim) else "SIM"),
@@ -1480,17 +1491,8 @@ def main():
     port = int(cfg.get("dashboard_port", 8081))  # S2: port terpisah
     pw = str(cfg.get("dashboard_password", "") or "")
     srv = make_server(cc, port, pw)
-    try:
-        import socket as _sk
-        _t = _sk.socket(_sk.AF_INET, _sk.SOCK_DGRAM)
-        _t.connect(("8.8.8.8", 80))
-        _ip = _t.getsockname()[0]
-        _t.close()
-    except Exception:
-        _ip = "127.0.0.1"
-    cc.log("[WEB] Dashboard: http://%s:%d  | Password: %s"
-           % (_ip, port, ("AKTIF" if pw else "KOSONG (isi dashboard_password "
-                                          "di cc_config.json supaya aman online)")))
+    cc.log("[WEB] Dashboard lokal: http://127.0.0.1:%d | Password: %s" %
+           (port, "AKTIF" if pw else "KOSONG (akses hanya dari VPS lokal)"))
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     print("Dashboard: http://localhost:%d  (biarkan jendela ini terbuka)" % port)

@@ -136,6 +136,12 @@ if errorlevel 1 echo    Update dilewati (tanpa token/offline) - memakai program 
 rem ---- nyalakan ----
 if not exist "MULAI_SEMUA.bat" goto startdirect
 echo Menyalakan STRATEGY 4 di %CD% ...
+findstr /C:"S4_SAFETY_458" "MULAI_SEMUA.bat" >nul 2>nul
+if errorlevel 1 (
+  echo [X] MULAI_SEMUA.bat lama. Pasang versi S4_SAFETY_458 manual.
+  pause
+  exit /b 1
+)
 call "MULAI_SEMUA.bat"
 goto selesai
 
@@ -165,10 +171,13 @@ rem ---- v11: matikan proses lama pemegang port 8082 (dashboard web S4).
 rem     Kalau engine lama masih hidup, browser dapat halaman LAMA dan
 rem     engine baru gagal pegang port. Dua cara (netstat+powershell),
 rem     dua-duanya diam kalau tidak ada yang memegang port. ----
-for /f "tokens=5" %%p in ('netstat -aon ^| findstr ":8082" ^| findstr "LISTENING"') do taskkill /F /PID %%p >nul 2>&1
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8082 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }" >nul 2>&1
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*cc_qtdashboard*' -or $_.CommandLine -like '*cc_tkdashboard*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
-wmic process where "CommandLine like '%%cc_qtdashboard%%' or CommandLine like '%%cc_tkdashboard%%'" delete >nul 2>&1
+rem Jangan membunuh proses lain. Jika 8082 terpakai, hentikan dan periksa.
+netstat -aon | findstr /R /C:":8082 .*LISTENING" >nul
+if not errorlevel 1 (
+  echo [X] Port 8082 sedang dipakai. Tutup engine S4 lama secara manual.
+  pause
+  exit /b 1
+)
 start "RBT FX DASHBOARD" %PYW% "%DASH%" --port 8082
 echo Dashboard dinyalakan. Engine berjalan DI JENDELA INI - log hidup.
 echo JANGAN tutup jendela ini selama trading.
@@ -206,8 +215,10 @@ if defined USRC goto u_have
 for /d %%D in ("%UDIR%\*") do if exist "%%D\MULAI_SEMUA.bat" if not defined USRC set "USRC=%%D"
 if not defined USRC exit /b 1
 :u_have
-robocopy "%USRC%" "%~2" /E /XF cc_state.json cc_day.json cc_status.json CC_SIGNAL.csv s2_state.json s1_state.json MT5_PATH.txt TOKEN.txt s3_state.json s3_journal.jsonl s3_hist_*.json cc_heartbeat.json telegram_chat.txt telegram_token.txt pair_switch.json pair_lot.json /XD logs replay __pycache__ .git redist /NFL /NDL /NJH /NJS /NP
+robocopy "%USRC%\python" "%~2\python" /E /XD __pycache__ PySide6 /XF cc_config.json /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 exit /b 1
+if exist "%USRC%\requirements.txt" copy /Y "%USRC%\requirements.txt" "%~2\requirements.txt" >nul
+if not exist "%~2\MULAI_SEMUA.bat" copy "%USRC%\MULAI_SEMUA.bat" "%~2\MULAI_SEMUA.bat" >nul
 if not exist "%~2\MULAI_SEMUA.bat" exit /b 1
 if defined TOKEN if not exist "%~2\TOKEN.txt" >"%~2\TOKEN.txt" echo %TOKEN%
 if exist "%UDIR%" rmdir /s /q "%UDIR%" >nul 2>nul

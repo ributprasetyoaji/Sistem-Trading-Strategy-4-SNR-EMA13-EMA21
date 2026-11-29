@@ -14,6 +14,8 @@ import hashlib
 import json
 import os
 import re
+import tempfile
+import threading
 import urllib.request
 
 REPO = "ributprasetyoaji/Sistem-Trading-Strategy-4-SNR-EMA13-EMA21"
@@ -21,6 +23,7 @@ BRANCH = "main"
 ALLOW_PREFIX = ("python/",)
 ALLOW_FILES = ("requirements.txt",)
 TIMEOUT = 20.0
+_UPDATE_LOCK = threading.Lock()
 # folder repo = induk dari python/ (BUKAN CWD -- bat VPS
 # selalu cd dulu, tapi jangan percaya kebetulan)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -105,7 +108,41 @@ def _fetch_raw(url, token):
 
 
 def _allowed(path):
+    # Git paths selalu memakai '/'. Tolak traversal dan sintaks Windows.
+    if not isinstance(path, str) or not path or "\\" in path or ":" in path or "\x00" in path:
+        return False
+    parts = path.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return False
+    # Konfigurasi, state, dan kredensial lokal jangan pernah di-update.
+    name = parts[-1].lower()
+    if name in ("cc_config.json", "token.txt", "github_token.txt",
+                "mt5_path.txt", ".env") or name.endswith("_state.json"):
+        return False
     return (path.startswith(ALLOW_PREFIX) or path in ALLOW_FILES)
+
+
+def _safe_target(root, path):
+    """Tolak direktori lokal berupa link/junction yang keluar allowlist."""
+    if not _allowed(path):
+        return None
+    root = os.path.realpath(root)
+    fp = os.path.join(root, *path.split("/"))
+    allowed_root = root if path == "requirements.txt" else os.path.join(root, "python")
+    parent = os.path.realpath(os.path.dirname(fp))
+    allowed = os.path.realpath(allowed_root)
+    # Jangan baca/tulis lewat symlink file lokal atau direktori keluar root.
+    if os.path.islink(fp):
+        return None
+    # Root python sendiri tidak boleh menjadi symlink ke lokasi luar root.
+    try:
+        if os.path.commonpath([root, allowed]) != root:
+            return None
+        if os.path.commonpath([allowed, parent]) != allowed:
+            return None
+    except ValueError:  # drive berbeda pada Windows
+        return None
+    return fp
 
 
 def tree(repo=None, branch=None, token=None):
@@ -116,7 +153,7 @@ def tree(repo=None, branch=None, token=None):
                   "?recursive=1" % (repo, branch), token)
     out = {}
     for it in (d.get("tree") or []):
-        if it.get("type") != "blob":
+        if it.get("type") != "blob" or it.get("mode", "100644") not in ("100644", "100755"):
             continue
         p = str(it.get("path") or "")
         if _allowed(p):
@@ -124,16 +161,18 @@ def tree(repo=None, branch=None, token=None):
     return out
 
 
-def plan(repo=None, branch=None, token=None, root="."):
+def plan(repo=None, branch=None, token=None, root=".", remote=None):
     """Daftar path yang BEDA dgn lokal (urut).  File lokal hilang =
     perlu diunduh.  Error network -> raises (pemanggil tangkap)."""
-    remote = tree(repo, branch, token)
+    remote = tree(repo, branch, token) if remote is None else remote
     need = []
     for p, sha in sorted(remote.items()):
         if not _allowed(p):
             continue                       # pengaman pertama: jangan
                                            #   bandingkan path terlarang
-        fp = os.path.join(root, *p.split("/"))
+        fp = _safe_target(root, p)
+        if fp is None:
+            continue
         try:
             with open(fp, "rb") as f:
                 if blob_sha(f.read()) == sha:
@@ -144,24 +183,75 @@ def plan(repo=None, branch=None, token=None, root="."):
     return need
 
 
-def apply_updates(paths, repo=None, branch=None, token=None, root="."):
-    """Unduh & tulis file (tmp + replace).  Return daftar yang sukses."""
+def apply_updates(paths, repo=None, branch=None, token=None, root=".",
+                  expected=None):
+    """Unduh dan verifikasi seluruh file sebelum mengganti file mana pun.
+
+    Jika penulisan gagal, coba kembalikan file yang sudah diganti. Penggantian
+    setiap file tetap atomic; jika proses mati mendadak rollback tidak dijamin.
+    """
     repo = repo or REPO
     branch = branch or BRANCH
-    ok = []
+    staged = []
     for p in paths:
-        if not _allowed(p):
-            continue                       # pengaman kedua
+        fp = _safe_target(root, p)
+        if fp is None:
+            continue
         data = _fetch_raw("https://api.github.com/repos/%s/contents/%s"
                           "?ref=%s" % (repo, p, branch), token)
-        fp = os.path.join(root, *p.split("/"))
+        if expected is not None and (p not in expected or
+                                     blob_sha(data) != expected[p]):
+            raise ValueError("checksum update tidak cocok: %s" % p)
+        try:
+            with open(fp, "rb") as f:
+                previous = f.read()
+        except FileNotFoundError:
+            previous = None
+        staged.append((p, fp, data, previous))
+
+    def _replace(fp, data):
         os.makedirs(os.path.dirname(fp) or ".", exist_ok=True)
-        tmp = fp + ".upd"
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, fp)
-        ok.append(p)
-    return ok
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(fp) or ".",
+                                             prefix=".rbt_upd_", delete=False) as f:
+                tmp = f.name
+                f.write(data)
+            os.replace(tmp, fp)
+            tmp = None
+        finally:
+            if tmp:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
+    done = []
+    try:
+        for p, fp, data, previous in staged:
+            # Tolak perubahan link yang terjadi sejak proses staging.
+            if _safe_target(root, p) != fp:
+                raise ValueError("path update berubah: %s" % p)
+            _replace(fp, data)
+            done.append((p, fp, previous))
+    except Exception as error:
+        failed = []
+        for p, fp, previous in reversed(done):
+            if _safe_target(root, p) != fp:
+                failed.append(p)
+                continue
+            try:
+                if previous is None:
+                    os.remove(fp)
+                else:
+                    _replace(fp, previous)
+            except OSError:
+                failed.append(p)
+        if failed:
+            raise RuntimeError("Update gagal; pemulihan file gagal: %s" %
+                               ", ".join(failed)) from error
+        raise
+    return [p for p, _, _ in done]
 
 
 def run(root=None):
@@ -169,15 +259,20 @@ def run(root=None):
     pesan err); files=[] = sudah termutakhir (tanpa perubahan).
     root default = folder repo dr lokasi file ini (bukan CWD)."""
     root = ROOT if root is None else root
+    if not _UPDATE_LOCK.acquire(blocking=False):
+        return None, "update lain sedang berjalan"
     try:
         tok = resolve_token(root)
         if not tok:
             return None, ("token GitHub tidak ada -- butuh env "
                           "RBT_GH_TOKEN, github_token.txt, atau token "
                           "di MULAI_SEMUA.bat")
-        need = plan(token=tok, root=root)
+        remote = tree(token=tok)
+        need = plan(token=tok, root=root, remote=remote)
         if not need:
             return [], None
-        return apply_updates(need, token=tok, root=root), None
+        return apply_updates(need, token=tok, root=root, expected=remote), None
     except Exception as e:
         return None, str(e)
+    finally:
+        _UPDATE_LOCK.release()

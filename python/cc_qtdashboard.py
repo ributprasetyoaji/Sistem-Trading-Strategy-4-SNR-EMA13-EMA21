@@ -4,7 +4,7 @@ RBT FX :: TRADING ALGO SYSTEM - Dashboard Qt "ROYAL OBSIDIAN" (PySide6/Qt6-C++).
 
 Rombak total visual: obsidian gelap + emas champagne, kartu gradasi ber-glow,
 segmented control, gauge emas, chart legend OHLC hover, LED radial pulse.
-Sumber data: http://127.0.0.1:<port>/api/status (8081/8080 otomatis).
+Sumber data: http://127.0.0.1:8082/api/status (S4).
 Dependensi: PySide6-Essentials (fallback Tk: cc_tkdashboard.py).
 """
 import json
@@ -26,7 +26,7 @@ try:
                                    QVBoxLayout, QHBoxLayout, QGridLayout,
                                    QTableWidget, QTableWidgetItem, QTextEdit,
                                    QHeaderView, QPushButton, QLineEdit,
-                                   QInputDialog, QComboBox,
+                                   QInputDialog, QComboBox, QDialog,
                                    QGraphicsDropShadowEffect)
 except ImportError:  # pragma: no cover
     print("PySide6 belum terpasang. Jalankan: pip install PySide6-Essentials")
@@ -70,7 +70,7 @@ DIM = "#8a8fa8"      # teks redup
 DIM2 = "#3c4059"     # garis redup
 TAPE_BG = "#0b0b12"
 
-PORTS = [8081, 8080]
+PORTS = [8082]
 
 CAT_GOLD = {"XAUUSD", "XAGUSD", "GOLD", "SILVER", "XAUUSDM", "XAGUSDM"}
 CAT_FOREX = {"EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "NZDUSD", "USDCHF",
@@ -185,6 +185,10 @@ QPushButton#tabbtn { background: transparent; color: %s;
   font-size: 7pt; font-weight: bold; }
 QPushButton#tabbtn:checked { background-color: %s; color: #14140c;
   border: 1px solid %s; }
+QPushButton#settingsbtn { background: #211b13; color: #e8c574;
+  border: 1px solid #9a7736; border-radius: 9px; padding: 3px 10px;
+  font-size: 8pt; font-weight: bold; }
+QPushButton#settingsbtn:hover { background: #382b18; }
 QPushButton#haltbtn { background-color: qlineargradient(y1:0,y2:1,
   stop:0 #3d0f1c, stop:1 #25060e); color: %s;
   border: 1px solid #6b2135; border-radius: 10px; padding: 2px 7px;
@@ -345,6 +349,8 @@ class Sig(QObject):
     data = Signal(dict)
     lot = Signal(str, str)   # v4.38: pesan feedback set lot/switch
     halt_done = Signal(bool)
+    telegram_done = Signal(dict)
+    telegram_status = Signal(dict)
 
 
 # -------------------------------------------------- widget custom -----------
@@ -531,7 +537,7 @@ class HeroBar(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("panel")
-        self.setFixedHeight(50)
+        self.setFixedHeight(86)
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -1190,7 +1196,10 @@ def _chart_time_label(ts, tf, source=""):
         ("%d/%m %H:%M" if tf in ("H1", "H4") else "%d/%m/%y")
     # MT5 API: UTC. MT4 iTime() adalah waktu server broker, bukan UTC.
     offset = 0 if str(source).upper() == "MT4" else 7 * 3600
-    return time.strftime(fmt0, time.gmtime(int(ts) + offset))
+    try:
+        return time.strftime(fmt0, time.gmtime(int(ts) + offset))
+    except (OverflowError, OSError, ValueError, TypeError):
+        return "--"
 
 
 class Chart(QWidget):
@@ -1539,8 +1548,11 @@ class Dash(QWidget):
         self.sig.data.connect(self._on_data)
         self.sig.lot.connect(self._set_lot_info)
         self.sig.halt_done.connect(self._halt_done)
+        self.sig.telegram_done.connect(self._telegram_done)
+        self.sig.telegram_status.connect(self._telegram_status)
         self._halt_pending = False
         self._ui_engine_ok = False
+        self._tg_generation = 0
         self._build()
         self.thr = threading.Thread(target=self._poll_loop, daemon=True)
         self.thr.start()
@@ -1583,17 +1595,23 @@ class Dash(QWidget):
         return f, val
 
     def _build(self):
-        self.resize(1306, 724)
-        self.setMinimumSize(1024, 620)
+        # Header dua baris perlu ruang tambahan agar chart tidak terpotong.
+        self.resize(1306, 824)
+        self.setMinimumSize(1024, 740)
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(2)
 
         # ===== HERO =====
         hero = HeroBar()
-        hl = QHBoxLayout(hero)
-        hl.setContentsMargins(8, 4, 8, 4)
-        hl.setSpacing(5)
+        hero_rows = QVBoxLayout(hero)
+        hero_rows.setContentsMargins(8, 4, 8, 4)
+        hero_rows.setSpacing(2)
+        hl = QHBoxLayout()
+        hl.setSpacing(6)
+        hero_rows.addLayout(hl)
+        chips = QHBoxLayout()
+        chips.setSpacing(5)
         hl.addWidget(Crown())
         hl.addWidget(GoldText("RBT FX", 14))
         title = QLabel(" TRADING ALGO SYSTEM ")
@@ -1609,15 +1627,21 @@ class Dash(QWidget):
         for key in ("PYTHON ENGINE", "MTS", "AKUN", "RISK MANAGER",
                     "DAILY PROTECTION", "WEEKEND GUARD"):
             fc, val = self._chip(key)
-            hl.addWidget(fc)
+            chips.addWidget(fc)
             self.ch[key] = (fc, val)
         # v3.57: panel DEVELOPER = gaya SAMA persis dgn chip sampingnya
         # (judul abu kecil + nilai tebal 8pt, satu baris)
         fdev, valdev = self._chip("DEVELOPER")
         valdev.setText("RIBUT PRASETYOAJI - 0811 347 1112 - "
                        "JOMBANG,JAWA TIMUR,IND")
-        hl.addWidget(fdev)
+        chips.addWidget(fdev)
+        chips.addStretch(1)
         hl.addStretch(1)
+        self.btn_settings = QPushButton("⚙ PENGATURAN")
+        self.btn_settings.setObjectName("settingsbtn")
+        self.btn_settings.setToolTip("Pengaturan dan status Telegram S4")
+        self.btn_settings.clicked.connect(self._open_settings)
+        hl.addWidget(self.btn_settings)
         self.btn_halt = QPushButton("⚡ ON")
         self.btn_halt.setObjectName("haltbtn")
         self.btn_halt.setProperty("hstate", "on")
@@ -1629,6 +1653,7 @@ class Dash(QWidget):
         self.lb_clock.setStyleSheet("color:%s;font-size:12pt;font-weight:"
                                     "bold;background:transparent;" % GOLD)
         hl.addWidget(self.lb_clock)
+        hero_rows.addLayout(chips)
         root.addWidget(hero)
 
         self.aurora = Aurora(self)
@@ -2152,11 +2177,8 @@ class Dash(QWidget):
         self.sig.lot.emit("GAGAL reset -- engine tidak merespons", RED)
 
     def _post_ports(self):
-        """v4.38: port engine UTAMA = yang terbukti hidup (active_port),
-        sisanya cadangan -- POST tidak lagi salah sasaran."""
-        pts = ([self.active_port] if self.active_port else []) + \
-              [p for p in self.ports if p != self.active_port]
-        return pts
+        """Perintah hanya ke engine S4 yang telah diidentifikasi."""
+        return [self.active_port] if self.active_port and self._ui_engine_ok else []
 
     def _sw_bg(self, sym, on):
         for p in self._post_ports():
@@ -2204,6 +2226,78 @@ class Dash(QWidget):
                 pass
         self.sig.lot.emit("GAGAL %s -- engine tidak merespons "
                           "(cek jendela engine)" % sym, RED)
+
+    def _open_settings(self):
+        self._tg_generation += 1
+        generation = self._tg_generation
+        dlg = QDialog(self)
+        dlg.setWindowTitle("PENGATURAN TELEGRAM — S4")
+        dlg.setMinimumWidth(390)
+        dlg.setStyleSheet("QDialog{background:#10101a;color:#f0f1fa;} QLabel{color:#f0f1fa;} QLineEdit{background:#090b13;color:#f0f1fa;border:1px solid #3a3851;border-radius:5px;padding:7px;} QPushButton{background:#252018;color:#e8c574;border:1px solid #b9954a;border-radius:5px;padding:7px;font-weight:bold;} QPushButton:disabled{color:#777;border-color:#555;}")
+        v = QVBoxLayout(dlg)
+        v.setContentsMargins(18, 16, 18, 16)
+        title = QLabel("PENGATURAN TELEGRAM")
+        title.setStyleSheet("color:#e8c574;font-size:12pt;font-weight:bold;")
+        v.addWidget(title)
+        v.addWidget(QLabel("TOKEN BOT"))
+        token = QLineEdit(); token.setEchoMode(QLineEdit.Password)
+        token.setPlaceholderText("Masukkan token bot baru")
+        v.addWidget(token)
+        v.addWidget(QLabel("CHAT ID"))
+        chat = QLineEdit(); chat.setPlaceholderText("Contoh: 123456789")
+        v.addWidget(chat)
+        status = QLabel("MEMERIKSA STATUS..."); status.setWordWrap(True)
+        status.setStyleSheet("color:#ffc857;")
+        submit = QPushButton("SUBMIT")
+        submit.setToolTip("Simpan jika pesan uji berhasil dikirim")
+        v.addWidget(submit); v.addWidget(status)
+        v.addWidget(QLabel("Token disimpan lokal. Kirim /start ke bot sebelum uji."))
+        self._tg_dlg, self._tg_token, self._tg_chat = dlg, token, chat
+        self._tg_status, self._tg_submit = status, submit
+        self._tg_submitted = False
+        def send():
+            if not self.active_port or not self._ui_engine_ok:
+                status.setText("ENGINE S4 OFFLINE — PENGATURAN TIDAK DIKIRIM")
+                return
+            tok, cid, port = token.text().strip(), chat.text().strip(), self.active_port
+            if not tok or not cid:
+                status.setText("ISI TOKEN BOT DAN CHAT ID"); return
+            self._tg_submitted = True
+            submit.setEnabled(False); status.setText("MENGIRIM PESAN UJI...")
+            threading.Thread(target=self._telegram_submit_bg, args=(port, tok, cid, generation), daemon=True).start()
+        submit.clicked.connect(send)
+        if self.active_port and self._ui_engine_ok:
+            threading.Thread(target=self._telegram_status_bg, args=(self.active_port, generation), daemon=True).start()
+        else:
+            status.setText("ENGINE S4 OFFLINE")
+        dlg.exec()
+        token.clear(); chat.clear()
+        self._tg_dlg = None
+
+    def _telegram_status_bg(self, port, generation):
+        body, code = self.client._get(port, "/api/telegram_status", timeout=3)
+        try: result = json.loads(body) if code == 200 else {"state":"STATUS TIDAK TERSEDIA"}
+        except ValueError: result = {"state":"STATUS TIDAK TERSEDIA"}
+        result["generation"] = generation
+        self.sig.telegram_status.emit(result)
+
+    def _telegram_status(self, result):
+        if getattr(self, "_tg_dlg", None) and result.get("generation") == self._tg_generation and not self._tg_submitted:
+            self._tg_status.setText(str(result.get("state", "STATUS TIDAK TERSEDIA")))
+
+    def _telegram_submit_bg(self, port, token, chat, generation):
+        body, code = self.client._post(port, "/api/telegram_submit", {"token":token, "chat_id":chat}, timeout=15)
+        try: result = json.loads(body) if code == 200 else {"ok":False,"message":"ENGINE TIDAK MERESPONS"}
+        except ValueError: result = {"ok":False,"message":"RESPONS TIDAK VALID"}
+        result["generation"] = generation
+        self.sig.telegram_done.emit(result)
+
+    def _telegram_done(self, result):
+        if not getattr(self, "_tg_dlg", None) or result.get("generation") != self._tg_generation: return
+        self._tg_submit.setEnabled(True)
+        self._tg_status.setText(str(result.get("message", "GAGAL")))
+        if result.get("ok"):
+            self._tg_token.clear(); self._tg_chat.clear()
 
     def _halt(self):
         # Toggle tidak idempotent: hanya kirim satu kali ke engine aktif,
@@ -2283,6 +2377,10 @@ class Dash(QWidget):
                 if code == 200:
                     try:
                         data = json.loads(body)
+                        if not isinstance(data, dict) or data.get("strategy_id") != "S4":
+                            self.active_port = None
+                            data = {"error": "wrong_engine"}
+                            break
                         self.client.cookie = cl.cookie
                         self.active_port = port
                     except ValueError:
@@ -2294,6 +2392,8 @@ class Dash(QWidget):
                     break
             if data is None:
                 data = {"error": "offline"}
+            if isinstance(data, dict) and "error" in data:
+                self.active_port = None
             self.sig.data.emit(data)
             time.sleep(2.0)
 
@@ -2305,6 +2405,12 @@ class Dash(QWidget):
             self.ent_pw.setVisible(False)
             self.btn_auth.setVisible(False)
             self._apply(data)
+        elif isinstance(data, dict) and data.get("error") == "wrong_engine":
+            self._main_switch_offline()
+            self._chart_offline_notice("Engine bukan S4 atau versi lama")
+            self.led.set_col(RED)
+            self.lb_status.setText("ENGINE BUKAN S4 / VERSI LAMA — PERIKSA PORT 8082")
+            self.lb_status.setStyleSheet("color:%s;font-size:10pt;font-weight:bold;background:transparent;" % RED)
         elif isinstance(data, dict) and data.get("error") == "auth":
             self._main_switch_offline()
             self._chart_offline_notice("Akses chart ditolak; data terakhir")
@@ -2704,13 +2810,17 @@ class Dash(QWidget):
         if not p:
             return None
         self._last_chart_meta = {}
+        self._last_chart_error = ""
         try:
             body, code = self.client.chart(p, sym, tf)
             if code != 200:
                 return None
             j = json.loads(body)
-            if not j.get("ok") or str(j.get("symbol", "")).upper() != sym.upper() \
-                    or str(j.get("tf", "")).upper() != tf.upper():
+            if not j.get("ok"):
+                self._last_chart_error = str(j.get("error") or "Data belum tersedia")[:180]
+                return None
+            if str(j.get("symbol", "")).upper() != sym.upper() or str(j.get("tf", "")).upper() != tf.upper():
+                self._last_chart_error = "Respons simbol/timeframe tidak sesuai"
                 return None
             # Status dan chart harus berasal dari jenis sumber yang sama;
             # cegah race saat engine berpindah dari simulasi ke terminal.
@@ -2729,7 +2839,7 @@ class Dash(QWidget):
                     return None
                 ts = int(row[0])
                 op, hi, lo, close = [float(v) for v in row[1:5]]
-                if not all(math.isfinite(v) for v in (op, hi, lo, close)) \
+                if ts <= 0 or ts > 4102444800 or not all(math.isfinite(v) for v in (op, hi, lo, close)) \
                         or hi < max(op, close, lo) or lo > min(op, close, hi) \
                         or (last_ts is not None and ts <= last_ts):
                     return None
@@ -2769,7 +2879,7 @@ class Dash(QWidget):
                     sym, self.tf, max(0, int(now - hit[1])))
             else:
                 ohlc = []
-                notice = "Data %s %s belum tersedia" % (sym, self.tf)
+                notice = getattr(self, "_last_chart_error", "") or "Data %s %s belum tersedia" % (sym, self.tf)
         self._tf_key = key
         t2 = dict(top)
         t2["ohlc"] = ohlc
@@ -2846,7 +2956,7 @@ def main():
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=None,
-                    help="paksa port engine (default auto 8081/8080)")
+                    help="paksa port engine (default 8082 (S4))")
     ap.add_argument("--shot", default=None,
                     help="screenshot ke file lalu keluar (mode uji)")
     args = ap.parse_args()

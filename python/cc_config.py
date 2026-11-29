@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 
-CC_VERSION = "4.57"
+CC_VERSION = "4.58"
 
 DEFAULTS = {
     # ---- HISTORY CLOUD (v3.88, permintaan user): backup/restore cache
@@ -16,8 +16,8 @@ DEFAULTS = {
     #      download ulang lama.  Token: env RBT_GH_TOKEN (diisi bat)
     #      atau file github_token.txt -- tidak disimpan di repo.
     "hist_cloud": {
-        "enabled": True,
-        "repo": "ributprasetyoaji/Sistem-Trading-Strategy-3",
+        "enabled": False,  # S4: cloud off sampai dipilih secara eksplisit
+        "repo": "ributprasetyoaji/Sistem-Trading-Strategy-4-SNR-EMA13-EMA21",
         "branch": "main",
         "dir": "data_hist",              # folder file .json.gz di repo
         "upload_min_new_bars": 1000,     # BASE: upload saat tumbuh ~10 hari M15

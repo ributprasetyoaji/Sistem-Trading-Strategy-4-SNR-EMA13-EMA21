@@ -112,10 +112,10 @@ def test_qt_panel_lot_manual_dan_post_port_benar():
     assert "def _apply_lot" in qt and "def _set_lot_info" in qt
     assert "self.sig.lot.connect(self._set_lot_info)" in qt
     assert "lot = Signal(str, str)" in qt
-    # POST tidak salah sasaran: active_port dulu
+    # POST hanya ke engine aktif yang sudah teridentifikasi
     assert "def _post_ports" in qt
     assert qt.count("for p in self._post_ports():") == 3   # sw+lot+alloff
-    assert "[self.active_port] if self.active_port else []" in qt
+    assert "[self.active_port] if self.active_port and self._ui_engine_ok else []" in qt
 
 
 @pytest.mark.skip(reason="v4.53: aturan lama dihapus; tunggu strategi baru")

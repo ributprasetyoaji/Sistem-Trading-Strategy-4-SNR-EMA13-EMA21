@@ -1,4 +1,10 @@
 @echo off
+rem S4_SAFETY_458: installer lama multi-strategi dinonaktifkan pada repo S4.
+echo [X] Alat multi-strategi lama dapat menimpa file strategy lain.
+echo Gunakan BAT S4 terbaru; token tetap disimpan lokal, jangan kirim.
+pause
+exit /b 1
+rem Kode legacy di bawah tidak dieksekusi.
 setlocal enableextensions
 title RBT FX - PERBAIKI SEMUA (token + update + jalan)
 cd /d "%~dp0"
@@ -128,8 +134,9 @@ if defined USRC goto u_copy
 for /d %%D in (_rbt_upd\*) do if not defined USRC if exist "%%D\python\command_center.py" set "USRC=%%D"
 :u_copy
 if not defined USRC goto u_fail
-robocopy "%USRC%" "." /E /XF cc_state.json cc_day.json cc_status.json CC_SIGNAL.csv s2_state.json s1_state.json MT5_PATH.txt TOKEN.txt  s3_state.json s3_journal.jsonl s3_hist_*.json cc_heartbeat.json telegram_chat.txt telegram_token.txt/XD logs replay __pycache__ .git redist /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%USRC%\python" ".\python" /E /XD __pycache__ PySide6 /XF cc_config.json /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto u_fail
+if exist "%USRC%\requirements.txt" copy /Y "%USRC%\requirements.txt" ".\requirements.txt" >nul
 if exist "_rbt_upd" rmdir /s /q "_rbt_upd" >nul 2>nul
 if exist "_rbt_upd.zip" del "_rbt_upd.zip" >nul 2>nul
 if not exist "python\command_center.py" goto u_fail

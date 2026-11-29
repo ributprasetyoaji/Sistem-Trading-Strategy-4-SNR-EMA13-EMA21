@@ -25,7 +25,8 @@ import github_hist as GH            # noqa: E402
 def test_versi_dan_config():
     assert C.CC_VERSION >= "4.30"  # versi maju terus
     hc = C.DEFAULTS["hist_cloud"]
-    assert hc["enabled"] is True
+    assert hc["enabled"] is False
+    assert hc["repo"] == ENG.S4_HISTORY_REPO
     assert abs(float(hc["delta_min_hours"]) - 12.0) < 1e-9   # 2x/hari
     assert abs(float(hc["autosync_every_sec"]) - 600.0) < 1e-9
     assert float(hc["upload_min_hours"]) == 24.0             # BASE tetap
@@ -49,7 +50,7 @@ def test_should_upload_base_kebijakan_tetap():
 def _mk_cc(tmp_path, state):
     cc = ENG.CommandCenter.__new__(ENG.CommandCenter)
     cc.cfg = {"hist_cloud": {"enabled": True,
-                             "repo": "x/y", "branch": "main",
+                             "repo": ENG.S4_HISTORY_REPO, "branch": "main",
                              "dir": "data_hist", "delta_enabled": True,
                              "delta_min_new_bars": 20,
                              "delta_min_hours": 12.0,

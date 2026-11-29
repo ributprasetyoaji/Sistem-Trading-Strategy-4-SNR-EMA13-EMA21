@@ -5,7 +5,7 @@ RBT FX :: TRADING ALGO SYSTEM - Dashboard jendela Python (Tkinter).
 Jendela desktop TANPA WEB BROWSER - tampilan disalin persis dari dashboard
 web RBT FX (topbar chip, tape, cards, scanner, confluence + gauge, positions,
 chart, execution log, sessions, modules, statusbar).
-Sumber data: http://127.0.0.1:<port>/api/status (8081/8080 otomatis).
+Sumber data: http://127.0.0.1:8082/api/status (S4).
 Pustaka standar Python saja - tanpa install.
 """
 import json
@@ -51,7 +51,7 @@ def _rbt_self_exec(delay=1.5):
 AMBER = "#ffc857"; VIO = "#b78cff"; TX = "#dcffee"; DIM = "#5d9678"
 DIM2 = "#2a5440"; TAPE_BG = "#02150c"
 
-PORTS = [8081, 8080]
+PORTS = [8082]
 
 CAT_GOLD = {"XAUUSD","XAGUSD","GOLD","SILVER","XAUUSDM","XAGUSDM"}
 CAT_FOREX = {"EURUSD","GBPUSD","USDJPY","AUDUSD","NZDUSD","USDCHF","USDCAD",
@@ -623,7 +623,7 @@ class Dash(object):
         self.lb_chsym = tk.Label(bar, text="-", bg=PAN, fg=TX,
                                  font=("Consolas", 10, "bold"))
         self.lb_chsym.pack(side="left", padx=6)
-        tk.Label(bar, text="M15", bg=PAN2, fg=DIM,
+        tk.Label(bar, text="M5 RINGKAS (TANPA INDIKATOR)", bg=PAN2, fg=DIM,
                  font=("Consolas", 7, "bold"), padx=4).pack(side="left")
         self.lb_chpct = tk.Label(bar, text="", bg=PAN, fg=DIM,
                                  font=("Consolas", 9, "bold"))
@@ -848,8 +848,9 @@ class Dash(object):
         threading.Thread(target=self._halt_bg, daemon=True).start()
 
     def _halt_bg(self):
-        self.client.halt(self.active_port or self.ports[0])
-        self._kick()
+        if self.active_port:
+            self.client.halt(self.active_port)
+            self._kick()
 
     def _kick(self):
         self.q.put(("__kick__", None))
@@ -912,10 +913,8 @@ class Dash(object):
                 pass
 
     def _post_ports(self):
-        """v4.38: port engine UTAMA dulu (active_port), sisanya cadangan."""
-        pts = ([self.active_port] if self.active_port else []) + \
-              [p for p in self.ports if p != self.active_port]
-        return pts
+        """Perintah hanya ke engine S4 yang telah diidentifikasi."""
+        return [self.active_port] if self.active_port else []
 
     def _sw_bg(self, sym, on):
         for p in self._post_ports():
@@ -947,6 +946,10 @@ class Dash(object):
                 if code == 200:
                     try:
                         data = json.loads(body)
+                        if not isinstance(data, dict) or data.get("strategy_id") != "S4":
+                            self.active_port = None
+                            data = {"error": "wrong_engine"}
+                            break
                         data["_port"] = port
                         self.client.cookie = cl.cookie
                         self.active_port = port
@@ -959,6 +962,8 @@ class Dash(object):
                     break
             if data is None:
                 data = {"error": "offline"}
+            if isinstance(data, dict) and "error" in data:
+                self.active_port = None
             self.q.put(("data", data))
             self.stop.wait(2.0)
 
@@ -979,6 +984,9 @@ class Dash(object):
                                      "TEKAN [PASSWORD]", fg=RED)
                             self._led(RED)
                             self._ask_pw()
+                    elif isinstance(data, dict) and data.get("error") == "wrong_engine":
+                        self._offline()
+                        self.lb_status.configure(text="ENGINE BUKAN S4 / VERSI LAMA — PERIKSA PORT", fg=RED)
                     else:
                         self._offline()
                 elif kind == "__kick__":
@@ -1048,8 +1056,9 @@ class Dash(object):
         self.ch["PYTHON ENGINE"].configure(
             text="\u25cf ONLINE v%s" % s.get("version", "-"), fg=GRN)
         self.ch["MTS"].configure(
-            text="\u25cf CONNECTED" if conn else "\u25cf SIMULASI",
-            fg=GRN if conn else AMBER)
+            text="\u25cf SIMULASI" if str(mode).upper() == "SIMULASI" else
+                 ("\u25cf CONNECTED" if conn else "\u25cf OFFLINE"),
+            fg=AMBER if str(mode).upper() == "SIMULASI" or not conn else GRN)
         self.ch["MTS"].master.winfo_children()[0].configure(
             text=s.get("terminal", "MT5"))   # v3.87 (user): tanpa server
         self.ch["AKUN"].configure(
@@ -1247,7 +1256,10 @@ class Dash(object):
                 len(rows), s.get("version", "-")))
 
         # statusline + led
-        if rsk.get("halted"):
+        if s.get("strategy_empty"):
+            msg, col = ("SISTEM %s — STRATEGI KOSONG; ENTRY & EXIT OFF" %
+                        ("OFF" if rsk.get("manual_halt") else "ON")), AMBER
+        elif rsk.get("halted"):
             msg, col = "TRADING HALTED \u2014 DAILY LOSS LIMIT ACTIVE", RED
         elif rsk.get("manual_halt"):
             msg, col = "MANUAL HALT \u2014 NO NEW ORDERS", RED

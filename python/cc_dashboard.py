@@ -1082,6 +1082,12 @@ def make_handler(cc, password=""):
                     self._send(200, json.dumps({"ok": False,
                                                 "error": str(e)}),
                                "application/json")
+            elif self.path == "/api/telegram_status":
+                if not self._authed():
+                    self._send(401, '{"error":"auth"}', "application/json")
+                    return
+                tg = getattr(cc, "telegram", None)
+                self._send(200, json.dumps(tg.status() if tg else {"state":"OFFLINE", "configured":False}), "application/json")
             elif self.path.startswith("/api/chart?"):
                 # v4.49 (user): candle ASLI per timeframe utk chart Qt --
                 # /api/chart?sym=XAUUSD&tf=H4  (M1..MN via copy_rates)
@@ -1107,8 +1113,7 @@ def make_handler(cc, password=""):
                     broker_tf = "MN1" if tf == "MN" else tf
                     bars = br.copy_rates(rsym, broker_tf, n)
                     if not bars or len(bars.get("close") or []) < 2:
-                        raise ValueError("data %s %s belum tersedia"
-                                         % (sym, tf))
+                        raise ValueError("Data %s %s belum tersedia. Buka simbol dan timeframe di terminal, tunggu history, lalu coba lagi." % (rsym, tf))
                     ohlc = [[int(bars["time"][i]),
                              float(bars["open"][i]),
                              float(bars["high"][i]),
@@ -1150,6 +1155,28 @@ def make_handler(cc, password=""):
                         pass          # klien putus -> benin
                 else:
                     self._send(401, '{"ok":false}', "application/json")
+                return
+            if self.path == "/api/telegram_submit":
+                if not self._authed():
+                    self._send(401, '{"error":"auth"}', "application/json")
+                    return
+                # JSON and same-origin restriction prevent ordinary cross-site forms.
+                origin = self.headers.get("Origin", "")
+                if (origin and origin not in ("http://127.0.0.1:%d" % self.server.server_port,
+                                               "http://localhost:%d" % self.server.server_port)) or \
+                   self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                    self._send(403, '{"ok":false,"error":"forbidden"}', "application/json")
+                    return
+                try:
+                    n = int(self.headers.get("Content-Length", "0"))
+                    if n <= 0 or n > 4096: raise ValueError("size")
+                    data = json.loads(self.rfile.read(n).decode("utf-8"))
+                    tg = getattr(cc, "telegram", None)
+                    if tg is None: raise ValueError("not ready")
+                    ok, msg = tg.submit(data.get("token"), data.get("chat_id"))
+                    self._send(200, json.dumps({"ok":ok,"message":msg}), "application/json")
+                except Exception:
+                    self._send(400, '{"ok":false,"message":"Permintaan tidak valid"}', "application/json")
                 return
             if self.path == "/api/update":
                 if not self._authed():
@@ -1262,5 +1289,5 @@ class QuietServer(ThreadingHTTPServer):
 
 
 def make_server(cc, port=8080, password=""):
-    srv = QuietServer(("0.0.0.0", int(port)), make_handler(cc, password))
+    srv = QuietServer(("127.0.0.1", int(port)), make_handler(cc, password))
     return srv

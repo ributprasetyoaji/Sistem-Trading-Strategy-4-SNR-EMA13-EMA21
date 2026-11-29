@@ -158,15 +158,15 @@ echo [1/3] Cek program terbaru dari GitHub (S4)...
 set "DLURL=https://codeload.github.com/%REPO%/zip/refs/heads/%BRANCH%"
 where curl >nul 2>nul
 if errorlevel 1 goto dl_ps
-curl -L --retry 3 --ssl-no-revoke --silent --show-error -o "_rbt.zip" "%DLURL%"
+curl -L --retry 3 --ssl-no-revoke --silent --show-error -H "Authorization: Bearer %TOKEN%" -o "_rbt.zip" "%DLURL%"
 goto dl_check
 :dl_ps
 echo    curl tidak ada di Windows ini - pakai PowerShell...
-powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Uri '%DLURL%' -OutFile '_rbt.zip'}catch{exit 1}"
+powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Headers @{Authorization='Bearer %TOKEN%'} -Uri '%DLURL%' -OutFile '_rbt.zip'}catch{exit 1}"
 :dl_check
 if exist "_rbt.zip" for %%F in (_rbt.zip) do if %%~zF GEQ 1000 goto dl_ok
 echo    Coba metode ke-2: PowerShell TLS 1.2...
-powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Uri '%DLURL%' -OutFile '_rbt.zip'}catch{exit 1}"
+powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Headers @{Authorization='Bearer %TOKEN%'} -Uri '%DLURL%' -OutFile '_rbt.zip'}catch{exit 1}"
 :dl_ok
 if not exist "_rbt.zip" goto dl_fail
 for %%F in (_rbt.zip) do if %%~zF LSS 1000 goto dl_fail
@@ -175,13 +175,13 @@ if not errorlevel 1 goto pk_ok
 echo    File terunduh BUKAN zip valid - coba server cadangan 1: github.com...
 set "MURL=https://github.com/%REPO%/archive/refs/heads/%BRANCH%.zip"
 del _rbt.zip >nul 2>&1
-powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Uri '%MURL%' -OutFile '_rbt.zip'}catch{exit 1}"
+powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Headers @{Authorization='Bearer %TOKEN%'} -Uri '%MURL%' -OutFile '_rbt.zip'}catch{exit 1}"
 call :pkcheck
 if not errorlevel 1 goto pk_ok
 echo    Coba server cadangan 2: api.github.com...
 set "MURL=https://api.github.com/repos/%REPO%/zipball/%BRANCH%"
 del _rbt.zip >nul 2>&1
-powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Uri '%MURL%' -OutFile '_rbt.zip'}catch{exit 1}"
+powershell -NoProfile -Command "try{$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Invoke-WebRequest -UseBasicParsing -Headers @{Authorization='Bearer %TOKEN%'} -Uri '%MURL%' -OutFile '_rbt.zip'}catch{exit 1}"
 call :pkcheck
 if not errorlevel 1 goto pk_ok
 goto dl_fail2
@@ -206,9 +206,10 @@ call :findsrc
 if defined SRC goto ex_ok
 goto dl_fail2
 :ex_ok
-robocopy "!SRC!\python" "%FOLDER%\python" /E /XF cc_state.json cc_day.json cc_status.json CC_SIGNAL.csv s2_state.json s3_state.json s3_journal.jsonl s3_hist_*.json cc_heartbeat.json pair_switch.json pair_lot.json MT5_PATH.txt /XD logs replay __pycache__ .git PySide6 /NFL /NDL /NJH /NJS /NP
+robocopy "!SRC!\python" "%FOLDER%\python" /E /XF cc_config.json cc_state.json cc_day.json cc_status.json CC_SIGNAL.csv s2_state.json s3_state.json s3_journal.jsonl s3_hist_*.json cc_heartbeat.json pair_switch.json pair_lot.json MT5_PATH.txt /XD logs replay __pycache__ .git PySide6 /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 goto dl_fail
-robocopy "!SRC!" "%FOLDER%" MULAI_SEMUA.bat /NFL /NDL /NJH /NJS /NP >nul
+if not exist "%FOLDER%\MULAI_SEMUA.bat" copy "!SRC!\MULAI_SEMUA.bat" "%FOLDER%\MULAI_SEMUA.bat" >nul
+if exist "!SRC!\requirements.txt" copy /Y "!SRC!\requirements.txt" "%FOLDER%\requirements.txt" >nul
 rmdir /s /q _rbt_tmp >nul 2>&1
 del _rbt.zip >nul 2>&1
 if not exist "%FOLDER%\python\command_center.py" goto dl_fail
@@ -261,12 +262,18 @@ echo    Jembatan Qt OK.
 :bridge_skip
 rem ---- pythonw tersedia di folder (fix deteksi PYW di MULAI_SEMUA.bat) ----
 for %%P in ("%PYEXE%") do if exist "%%~dpPpythonw.exe" copy /y "%%~dpPpythonw.exe" "%FOLDER%\pythonw.exe" >nul 2>nul
-if defined TOKEN >"%FOLDER%\TOKEN.txt" echo %TOKEN%
+if defined TOKEN if not exist "%FOLDER%\TOKEN.txt" >"%FOLDER%\TOKEN.txt" echo %TOKEN%
 
 REM ---------- [3/3] jalankan robot (persis bat lama user) ----------
 echo [3/3] Menjalankan RBT FX TRADING ALGO SYSTEM [STRATEGY 4]... (dashboard jendela aplikasi)
 echo.
 cd /d "%FOLDER%"
+findstr /C:"S4_SAFETY_458" "MULAI_SEMUA.bat" >nul 2>nul
+if errorlevel 1 (
+  echo [X] MULAI_SEMUA.bat lama. Pasang versi S4_SAFETY_458 manual.
+  pause
+  exit /b 1
+)
 call MULAI_SEMUA.bat
 goto end
 

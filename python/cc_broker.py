@@ -1011,20 +1011,34 @@ class SimulationBroker:
     # -- internal -------------------------------------------------------------
     def _gen_history(self):
         periods = {"M1": (60, 130), "M5": (300, 220), "M15": (900, 320),
-                   "M30": (1800, 200), "H1": (3600, 120), "H4": (14400, 60)}
+                   "M30": (1800, 200), "H1": (3600, 160), "H4": (14400, 160),
+                   "D1": (86400, 160), "W1": (604800, 160), "MN1": (2592000, 160)}
         now = int(time.time())
         for s in self.prices:
             for tf, (per, n) in periods.items():
                 bars = []
                 px = self.prices[s] * (1 + self.rnd.gauss(0, 0.01))
                 t0 = now - now % per - n * per
+                if tf == "W1":
+                    import datetime, calendar
+                    dt = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+                    day = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+                    start = day - datetime.timedelta(days=day.weekday())
+                    t0 = calendar.timegm(start.utctimetuple()) - n * per
                 for i in range(n):
                     o = px
-                    drift = self.rnd.gauss(0, self.vol[s]) * math.sqrt(per / 5.0)
+                    drift = max(-0.05, min(0.05, self.rnd.gauss(0, self.vol[s]) * math.sqrt(per / 5.0)))
                     c = o * (1 + drift)
                     h = max(o, c) * (1 + abs(self.rnd.gauss(0, self.vol[s] * 0.4)))
                     lo = min(o, c) * (1 - abs(self.rnd.gauss(0, self.vol[s] * 0.4)))
-                    bars.append({"t": t0 + i * per, "o": o, "h": h, "l": lo, "c": c,
+                    if tf == "MN1":
+                        import datetime, calendar
+                        dt = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+                        index = dt.year * 12 + dt.month - 1 - n + i
+                        stamp = calendar.timegm((index // 12, index % 12 + 1, 1, 0, 0, 0))
+                    else:
+                        stamp = t0 + i * per
+                    bars.append({"t": stamp, "o": o, "h": h, "l": lo, "c": c,
                                  "v": self.rnd.randint(80, 900)})
                     px = c
                 self.candles[(s, tf)] = bars
@@ -1038,10 +1052,20 @@ class SimulationBroker:
                 self.prices[s] *= (1 + self.rnd.gauss(0, self.vol[s]))
                 px = self.prices[s]
                 for tf, per in (("M1", 60), ("M5", 300), ("M15", 900),
-                                ("M30", 1800), ("H1", 3600), ("H4", 14400)):
+                                ("M30", 1800), ("H1", 3600), ("H4", 14400),
+                                ("D1", 86400), ("W1", 604800), ("MN1", 2592000)):
                     bars = self.candles[(s, tf)]
-                    if now // per > bars[-1]["t"] // per:
-                        bars.append({"t": now - now % per, "o": px, "h": px,
+                    if tf in ("W1", "MN1"):
+                        import datetime, calendar
+                        dt = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+                        start = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+                        if tf == "W1": start -= datetime.timedelta(days=start.weekday())
+                        else: start = start.replace(day=1)
+                        period_start = calendar.timegm(start.utctimetuple())
+                    else:
+                        period_start = now - now % per
+                    if period_start > bars[-1]["t"]:
+                        bars.append({"t": period_start, "o": px, "h": px,
                                      "l": px, "c": px, "v": self.rnd.randint(80, 900)})
                         if len(bars) > 400:
                             bars.pop(0)
@@ -1253,11 +1277,14 @@ class MT4Broker:
         self.cmdf = os.path.join(d, "rbtfx_cmd_%s.txt" % self.suffix)
         self.respf = os.path.join(d, "rbtfx_resp_%s.txt" % self.suffix)
         self.timeout = float(cfg.get("mt4_timeout", 6.0) or 6.0)
+        # Seluruh perintah berbagi satu file command & response; serialkan.
+        self._ipc = threading.RLock()
         self._seq = 0
         self._base = int(time.time() * 10) % 1000000000
         self._syminfo = {}
 
     # -- transport --------------------------------------------------------
+    @_ipc_locked
     def _cmd(self, action, payload="", timeout=None):
         os.makedirs(self.dir, exist_ok=True)
         attempts = 2

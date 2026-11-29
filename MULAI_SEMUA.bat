@@ -1,4 +1,5 @@
 @echo off
+rem S4_SAFETY_458 - BAT ini perlu dipasang manual di VPS.
 
 chcp 65001 >nul
 
@@ -14,6 +15,13 @@ reg add "HKCU\Console" /v VirtualTerminalLevel /t REG_DWORD /d 1 /f >nul 2>&1
 title RBT FX // TRADING ALGO SYSTEM [STRATEGY 4] - MATRIX MODE
 
 cd /d "%~dp0"
+rem Jangan hentikan proses lain, dan jangan memulai engine kedua pada port sama.
+netstat -aon | findstr /R /C:":8082 .*LISTENING" >nul
+if not errorlevel 1 (
+  echo [X] Port 8082 sedang dipakai. Tutup engine S4 lama secara manual.
+  pause
+  exit /b 1
+)
 
 
 
@@ -35,10 +43,10 @@ rem ---------- [0/6] UPDATE CEPAT (zip ringan ~170KB; jalan juga bila
 rem       file ini dipanggil LANGSUNG tanpa lewat RBT_FX_STRATEGYx.bat)
 echo [0/6] Cek update program dari GitHub...
 set "REPO=ributprasetyoaji/Sistem-Trading-Strategy-4-SNR-EMA13-EMA21"
-set "TOKEN=GANTI_TOKEN_ANDA
-rem v4-template: token GitHub bisa ditaruh di TOKEN.txt
-rem (satu baris) di samping bat ini -- TIDAK ikut ke GitHub.
-if exist "%~dp0TOKEN.txt" set /p TOKEN=<"%~dp0TOKEN.txt""
+set "TOKEN=%RBT_GH_TOKEN%"
+rem Token hanya di environment atau TOKEN.txt lokal, bukan di repo.
+if exist "%~dp0TOKEN.txt" set /p TOKEN=<"%~dp0TOKEN.txt"
+if defined TOKEN set "RBT_GH_TOKEN=%TOKEN%"
 set "UURL=https://codeload.github.com/%REPO%/zip/refs/heads/main"
 if exist "_rbt_upd.zip" del "_rbt_upd.zip" >nul 2>nul
 where curl >nul 2>nul
@@ -58,7 +66,8 @@ if defined USRC goto upd_copy
 for /d %%D in (_rbt_upd\*) do if not defined USRC if exist "%%D\python\command_center.py" set "USRC=%%D"
 :upd_copy
 if not defined USRC goto upd_clean
-robocopy "%USRC%" "." /E /XF cc_state.json cc_day.json cc_status.json CC_SIGNAL.csv s2_state.json s1_state.json s3_state.json s3_journal.jsonl s3_hist_*.json MT5_PATH.txt  s3_state.json s3_journal.jsonl s3_hist_*.json cc_heartbeat.json telegram_chat.txt telegram_token.txt/XD logs replay __pycache__ .git redist /NFL /NDL /NJH /NJS /NP
+robocopy "%USRC%\python" ".\python" /E /XD __pycache__ PySide6 /XF cc_config.json /NFL /NDL /NJH /NJS /NP
+if exist "%USRC%\requirements.txt" copy /Y "%USRC%\requirements.txt" ".\requirements.txt" >nul
 :upd_clean
 if exist "_rbt_upd" rmdir /s /q "_rbt_upd" >nul 2>nul
 if exist "_rbt_upd.zip" del "_rbt_upd.zip" >nul 2>nul
@@ -289,9 +298,7 @@ echo.
 
 
 echo [4/5] Nyalakan engine + buka DASHBOARD TRADING ALGO SYSTEM (jendela aplikasi)...
-REM Buka firewall Windows utk dashboard STRATEGY 4 (akses dari luar VPS).
-REM Kalau bukan admin, langkah ini dilewati senyap - localhost tetap jalan.
-netsh advfirewall firewall add rule name="RBT FX STRATEGY 4 Dashboard" dir=in action=allow protocol=TCP localport=8082 >nul 2>&1
+REM S4 lokal saja: jangan menambah aturan firewall inbound.
 
 REM Browser dibuka setelah 12 dtk (dashboard S2 sudah pasti bind)
 REM (dashboard S2 bind di awal -- browser dibuka setelah 12 dtk aman)
