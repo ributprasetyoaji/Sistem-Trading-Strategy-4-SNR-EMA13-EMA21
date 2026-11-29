@@ -1028,6 +1028,14 @@ def make_handler(cc, password=""):
                     self._send(200, json.dumps({"ok": False,
                                                 "error": str(e)}),
                                "application/json")
+            elif self.path == "/api/s4_lot_draft":
+                if not self._authed():
+                    self._send(401, '{"error":"auth"}', "application/json")
+                    return
+                try:
+                    self._send(200, json.dumps(cc.lot_draft.snapshot()), "application/json")
+                except Exception:
+                    self._send(503, '{"error":"Lot draft tidak tersedia"}', "application/json")
             elif self.path == "/api/s4_schedule":
                 if not self._authed():
                     self._send(401, '{"error":"auth"}', "application/json")
@@ -1089,7 +1097,7 @@ def make_handler(cc, password=""):
                 self._send(404, "not found", "text/plain")
 
         def do_POST(self):
-            if self.path in ("/api/halt", "/api/pair_switch", "/api/pair_lot", "/api/pairs_reset", "/api/s4_schedule"):
+            if self.path in ("/api/halt", "/api/pair_switch", "/api/pair_lot", "/api/pairs_reset", "/api/s4_schedule", "/api/s4_lot_draft"):
                 origin = self.headers.get("Origin", "")
                 site = self.headers.get("Sec-Fetch-Site", "")
                 allowed = ("http://127.0.0.1:%d" % self.server.server_port,
@@ -1121,6 +1129,22 @@ def make_handler(cc, password=""):
                 else:
                     self._send(401, '{"ok":false}', "application/json")
                 return
+            if self.path == "/api/s4_lot_draft":
+                if not self._authed():
+                    self._send(401, '{"error":"auth"}', "application/json")
+                    return
+                try:
+                    n = int(self.headers.get("Content-Length", "0"))
+                    if n <= 0 or n > 4096: raise ValueError("Ukuran tidak valid")
+                    body = json.loads(self.rfile.read(n).decode("utf-8"))
+                    sym = body.get('symbol')
+                    if not isinstance(sym,str) or sym not in getattr(cc,'wants',[]):
+                        raise ValueError('Pair tidak tersedia di engine S4')
+                    result = cc.lot_draft.save_one(sym,body.get('lot'),body.get('revision'))
+                    self._send(200, json.dumps(result), "application/json")
+                except (ValueError, TypeError, OSError, AttributeError) as e:
+                    self._send(400, json.dumps({"error":str(e)}), "application/json")
+                return
             if self.path == "/api/s4_schedule":
                 if not self._authed():
                     self._send(401, '{"error":"auth"}', "application/json")
@@ -1129,7 +1153,7 @@ def make_handler(cc, password=""):
                     n = int(self.headers.get("Content-Length", "0"))
                     if n <= 0 or n > 65536: raise ValueError("Ukuran tidak valid")
                     body = json.loads(self.rfile.read(n).decode("utf-8"))
-                    result = cc.schedule.save(body.get("data"), body.get("revision"))
+                    result = cc.schedule.save(body.get("data"), body.get("revision"),body.get("news_confirmed"))
                     self._send(200, json.dumps(result), "application/json")
                 except (ValueError, TypeError, OSError, AttributeError) as e:
                     self._send(400, json.dumps({"error":str(e)}), "application/json")

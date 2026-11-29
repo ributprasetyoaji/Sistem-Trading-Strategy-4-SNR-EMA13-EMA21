@@ -26,7 +26,7 @@ try:
                                    QVBoxLayout, QHBoxLayout, QGridLayout,
                                    QTableWidget, QTableWidgetItem, QTextEdit,
                                    QHeaderView, QPushButton, QLineEdit,
-                                   QInputDialog, QComboBox, QDialog, QMenu, QWidgetAction,
+                                   QInputDialog, QComboBox, QDialog, QMenu, QWidgetAction, QCheckBox,
                                    QScrollArea, QMessageBox,
                                    QGraphicsDropShadowEffect)
 except ImportError:  # pragma: no cover
@@ -352,6 +352,7 @@ class Sig(QObject):
     data = Signal(dict)
     lot = Signal(str, str)   # v4.38: pesan feedback set lot/switch
     halt_done = Signal(bool)
+    lot_draft_done = Signal(dict)
     telegram_done = Signal(dict)
     telegram_status = Signal(dict)
 
@@ -1903,9 +1904,11 @@ class Dash(QWidget):
         self.sig.data.connect(self._on_data)
         self.sig.lot.connect(self._set_lot_info)
         self.sig.halt_done.connect(self._halt_done)
+        self.sig.lot_draft_done.connect(self._lot_draft_done)
         self.sig.telegram_done.connect(self._telegram_done)
         self.sig.telegram_status.connect(self._telegram_status)
         self._halt_pending = False
+        self._lot_draft_pending = False
         self._ui_engine_ok = False
         self._tg_generation = 0
         self._build()
@@ -2312,7 +2315,7 @@ class Dash(QWidget):
             "color:#e8c574;}")
         lotrow.addWidget(self.cmb_syms)
         self.ent_lot = QLineEdit()
-        self.ent_lot.setPlaceholderText("Strategi kosong")
+        self.ent_lot.setPlaceholderText("lot draft, contoh 0.01")
         self.ent_lot.setEnabled(False)
         self.ent_lot.setFixedWidth(110)
         self.ent_lot.setStyleSheet(
@@ -2321,6 +2324,7 @@ class Dash(QWidget):
         self.ent_lot.returnPressed.connect(self._apply_lot)
         lotrow.addWidget(self.ent_lot)
         btn_lot = QPushButton("ISI LOT LALU ENTER")
+        self.btn_lot = btn_lot
         btn_lot.setObjectName("tabbtn")
         btn_lot.setEnabled(False)
         btn_lot.setCursor(Qt.PointingHandCursor)
@@ -2570,9 +2574,45 @@ class Dash(QWidget):
         if cur in syms:
             self.cmb_syms.setCurrentText(cur)
         self.cmb_syms.blockSignals(False)
+        editable=(self._ui_engine_ok and 'lot_draft_error' in s and not s['lot_draft_error'])
+        self.ent_lot.setEnabled(editable)
+        self.btn_lot.setEnabled(editable and not self._lot_draft_pending)
+        self.ent_lot.setToolTip("Lot draft: belum divalidasi broker dan entry belum aktif. Kosong = hapus draft.")
 
     def _apply_lot(self):
-        self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
+        if self._lot_draft_pending or not self._ui_engine_ok or not self.active_port:
+            self._set_lot_info("ENGINE BELUM SIAP UNTUK DRAFT LOT", AMBER);return
+        if 'lot_draft_error' not in self.snap or self.snap['lot_draft_error']:
+            self._set_lot_info("FILE DRAFT LOT TIDAK TERSEDIA", RED);return
+        sym=self.cmb_syms.currentText().strip();lot=self.ent_lot.text().strip()
+        if not sym:
+            self._set_lot_info("PILIH PAIR TERLEBIH DAHULU", AMBER);return
+        self._lot_draft_pending=True;self.btn_lot.setEnabled(False)
+        self._set_lot_info("MENYIMPAN DRAFT LOT...", AMBER)
+        threading.Thread(target=self._lot_draft_bg,args=(self.active_port,sym,lot),daemon=True).start()
+
+    def _lot_draft_bg(self,port,sym,lot):
+        try:
+            body,code=self.client._get(port,'/api/s4_lot_draft')
+            state=json.loads(body)
+            if code!=200 or state.get('error') or not isinstance(state.get('revision'),int):
+                raise ValueError('Draft lot tidak tersedia')
+            body,code=self.client._post(port,'/api/s4_lot_draft',
+                {'symbol':sym,'lot':lot,'revision':state['revision']})
+            result=json.loads(body) if body else {}
+            if code!=200:raise ValueError(result.get('error','Gagal menyimpan draft'))
+            self.sig.lot_draft_done.emit({'ok':True,'symbol':sym,'lot':result['lots'].get(sym)})
+        except (ValueError,TypeError,KeyError,AttributeError):
+            self.sig.lot_draft_done.emit({'ok':False,'message':'Gagal menyimpan; cek format, koneksi, atau konflik revisi.'})
+
+    def _lot_draft_done(self,result):
+        self._lot_draft_pending=False
+        self.btn_lot.setEnabled(self._ui_engine_ok and not self.snap.get('lot_draft_error',True))
+        if result.get('ok'):
+            value=result.get('lot')
+            self._lot_map[result['symbol']]=float(value) if value else 0.0
+            self._set_lot_info("DRAFT TERSIMPAN — BELUM VALID BROKER / ENTRY OFF", AMBER)
+        else:self._set_lot_info(result.get('message','Gagal menyimpan draft'),RED)
 
     def _all_off(self):
         """v4.42 (user): matikan SEMUA switch -- perbaiki state tersimpan
@@ -2608,7 +2648,10 @@ class Dash(QWidget):
         self.sig.lot.emit("GAGAL %s -- engine tidak merespons" % sym, RED)
 
     def _edit_lot(self, sym, cur, btn=None):
-        self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
+        self.sel_sym=sym;self.cmb_syms.setCurrentText(sym)
+        self.ent_lot.setText(("%g" % cur) if cur>0 else "")
+        self.ent_lot.setFocus();self.ent_lot.selectAll()
+        self._set_lot_info("ISI LOT DRAFT — ENTRY TETAP OFF", AMBER)
 
     def _edit_schedule(self, kind):
         """Editor penyimpanan draft saja. Tidak dipakai engine trading."""
@@ -2647,6 +2690,17 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             days=('SENIN','SELASA','RABU','KAMIS','JUMAT','SABTU','MINGGU')
             text.setPlainText("\n".join(x['symbol']+' | 24/7' if x['always_open'] else '%s | %s | %s | %s | %s'%(x['symbol'],days[x['close_day']],x['close_time'],days[x['open_day']],x['open_time']) for x in data['weekend']))
         info.setWordWrap(True);v.addWidget(info);v.addWidget(text,1)
+        if kind=="news":
+            confirm=QCheckBox("Saya sudah memasukkan seluruh news pada rentang tanggal di atas")
+            confirm.setObjectName("news_coverage_confirm")
+            confirm.setStyleSheet("color:#e8c574;background:transparent;")
+            confirm.setChecked(snapshot.get('news_confirmed') is True)
+            confirm.setToolTip("Konfirmasi manual hanya untuk persiapan. Filter trading belum aktif.")
+            v.addWidget(confirm)
+            # Perubahan jadwal memerlukan konfirmasi ulang secara eksplisit.
+            start.textChanged.connect(lambda *_:confirm.setChecked(False))
+            end.textChanged.connect(lambda *_:confirm.setChecked(False))
+            text.textChanged.connect(lambda:confirm.setChecked(False))
         status=QLabel("");status.setWordWrap(True);v.addWidget(status)
         save=QPushButton("SIMPAN DRAFT");v.addWidget(save)
         def do_save():
@@ -2669,7 +2723,9 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                             rows.append({'symbol':fields[0],'always_open':False,'close_day':days.index(fields[1].upper()),'close_time':fields[2],'open_day':days.index(fields[3].upper()),'open_time':fields[4]})
                         else: raise ValueError("Format weekend harus 5 kolom atau PAIR | 24/7")
                     data['weekend']=rows
-                response,status_code=self.client._post(port,'/api/s4_schedule',{'revision':revision,'data':data})
+                payload={'revision':revision,'data':data}
+                if kind=='news':payload['news_confirmed']=confirm.isChecked()
+                response,status_code=self.client._post(port,'/api/s4_schedule',payload)
                 if status_code!=200:
                     try: msg=json.loads(response).get('error','Gagal menyimpan')
                     except (ValueError,AttributeError): msg='Gagal menyimpan atau koneksi terputus'
@@ -2932,6 +2988,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
 
     def _main_switch_offline(self):
         self._ui_engine_ok = False
+        self.ent_lot.setEnabled(False)
+        self.btn_lot.setEnabled(False)
         self.btn_halt.setEnabled(False)
         self.btn_halt.setText("OFFLINE")
         self._set_halt_appearance("offline")
@@ -3128,7 +3186,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             reg = (r.get("regime") or "-").split(" ")[0]
             swv = "ON" if r.get("sw") else "OFF"
             self._sw_map[r.get("symbol")] = bool(r.get("sw"))
-            ulot = float(r.get("lot") or 0.0)
+            ulot = float(r.get("lot_draft") or 0.0)
             self._lot_map[r.get("symbol")] = ulot
             lotv = ("%g" % ulot) if ulot > 0 else "-"
             vals = ("%02d" % i, r.get("symbol"),
@@ -3141,7 +3199,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     # v4.37 (user): tombol LOT -- klik = dialog isi lot
                     lotbtn = QPushButton(str(v0))
                     lotbtn.setStyleSheet(_LOT_QSS)
-                    lotbtn.setEnabled(False)
+                    lotbtn.setEnabled(self._ui_engine_ok and not s.get("lot_draft_error",True))
+                    lotbtn.setToolTip("Lot DRAFT, belum valid broker dan belum mengaktifkan entry")
                     lotbtn.setCursor(Qt.PointingHandCursor)
                     lotbtn.clicked.connect(
                         lambda _c=False, s=r.get("symbol"),

@@ -138,7 +138,7 @@ def test_ui_qt_tk_web_kolom_lot():
     qt = open(os.path.join(py, "cc_qtdashboard.py"), encoding="utf-8").read()
     assert '("LOT", 56)' in qt
     assert "setCellWidget(r0, 10, lotbtn)" in qt
-    assert "def _edit_lot" in qt and "lotbtn.setEnabled(False)" in qt
+    assert "def _edit_lot" in qt and "lotbtn.setEnabled(self._ui_engine_ok" in qt
     assert "def pair_lot" in qt
     assert "#f0b429" in qt                      # border amber LOT
     tk = open(os.path.join(py, "cc_tkdashboard.py"), encoding="utf-8").read()

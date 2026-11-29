@@ -11,7 +11,7 @@ WIB=timezone(timedelta(hours=7))
 
 def schedule(symbols,events=None):
     d=datetime.fromtimestamp(NOW,WIB).date()
-    return {'error':False,'revision':1,'data':{'news':{'start':str(d-timedelta(days=1)),'end':str(d+timedelta(days=3)),'events':events or []},
+    return {'error':False,'news_confirmed':True,'revision':1,'data':{'news':{'start':str(d-timedelta(days=1)),'end':str(d+timedelta(days=3)),'events':events or []},
       'weekend':[{'symbol':x,'always_open':True,'close_day':0,'close_time':'00:00','open_day':0,'open_time':'00:00'} for x in symbols]}}
 
 def inputs(symbols):
@@ -106,3 +106,79 @@ def test_used_signal_not_reopened_after_fake_close(tmp_path):
  b=FakeBroker();s=FakeSession(b,DailyLedger.bootstrap_new(tmp_path/'risk.sqlite'));c=ctx(['XAUUSDm']);r=s.cycle(**c)
  assert b._news_close(r['opened'][0]['ticket'])
  r=s.cycle(**c);assert not r['opened'] and r['blocked']['XAUUSDm']=='SINYAL_SUDAH_DIGUNAKAN'
+
+
+def test_real_draft_stores_feed_fake_cycle_with_explicit_mapping(tmp_path):
+ from cc_s4_schedule import ScheduleStore
+ from cc_s4_lot_draft import LotDraftStore
+ b=FakeBroker();ledger=DailyLedger.bootstrap_new(tmp_path/'daily.sqlite');session=FakeSession(b,ledger)
+ sched=ScheduleStore(str(tmp_path/'schedule.json'));saved=sched.save(schedule(['XAUUSDm','USTEC'])['data'],0,True)
+ lots=LotDraftStore(tmp_path/'lot.json');lots.save_one('XAUUSD','0.01',0);lots.save_one('USTEC','0.01',1)
+ c=ctx(['XAUUSDm','USTEC']);c.pop('schedule');c['pairs']['XAUUSDm']['canonical']='XAUUSD';c['pairs']['USTEC']['canonical']='USTEC'
+ pairs=c.pop('pairs');r=session.cycle_from_drafts(lot_snapshot=lots.snapshot(),pairs=pairs,schedule=saved,**c)
+ assert len(r['opened'])==2 and all(not p['tp'] and p['sl'] for p in r['opened']) and not r['allow_live']
+
+
+def test_missing_draft_or_unconfirmed_calendar_prevents_fake_entry(tmp_path):
+ from cc_s4_schedule import ScheduleStore
+ from cc_s4_lot_draft import LotDraftStore
+ b=FakeBroker();session=FakeSession(b,DailyLedger.bootstrap_new(tmp_path/'daily.sqlite'))
+ sched=ScheduleStore(str(tmp_path/'schedule.json'));snap=sched.save(schedule(['XAUUSDm'])['data'],0)
+ lots=LotDraftStore(tmp_path/'lot.json');lots.save_one('XAUUSD','0.01',0)
+ c=ctx(['XAUUSDm']);c.pop('schedule');c['pairs']['XAUUSDm']['canonical']='XAUUSD';pairs=c.pop('pairs')
+ r=session.cycle_from_drafts(lot_snapshot=lots.snapshot(),pairs=pairs,schedule=snap,**c)
+ assert not r['opened'] and r['blocked']['XAUUSDm']=='JADWAL_BELUM_TERVERIFIKASI'
+ sched.save(snap['data'],1,True);pairs['XAUUSDm']['canonical']='MISSING'
+ r=session.cycle_from_drafts(lot_snapshot=lots.snapshot(),pairs=pairs,schedule=sched.snapshot(),**c)
+ assert not r['opened'] and not b.positions()
+
+
+def test_qt_schedules_lot_to_fake_entry_then_news_close(tmp_path,monkeypatch):
+ import os,time
+ from types import SimpleNamespace
+ from PySide6.QtCore import QTimer
+ from PySide6.QtWidgets import QApplication,QDialog,QTextEdit,QLineEdit,QPushButton,QCheckBox
+ from PySide6.QtTest import QTest
+ import cc_dashboard as API
+ from cc_s4_schedule import ScheduleStore
+ from cc_s4_lot_draft import LotDraftStore
+ import cc_qtdashboard as Q
+ os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+ app=QApplication.instance() or QApplication([])
+ sc=ScheduleStore(str(tmp_path/'schedule.json'));lot=LotDraftStore(tmp_path/'lot.json')
+ srv=API.make_server(SimpleNamespace(schedule=sc,lot_draft=lot,wants=['XAUUSD']),0,'')
+ th=threading.Thread(target=srv.serve_forever,daemon=True);th.start()
+ monkeypatch.setattr(Q.Dash,'_poll_loop',lambda self:None)
+ d=Q.Dash();d.active_port=srv.server_port;d._ui_engine_ok=True
+ snap=schedule(['XAUUSDm'])['data'];errors=[]
+ def fill(kind):
+  try:
+   dlg=next(x for x in d.findChildren(QDialog) if x.isVisible());text=dlg.findChild(QTextEdit)
+   if kind=='news':
+    edits=dlg.findChildren(QLineEdit);edits[0].setText(snap['news']['start']);edits[1].setText(snap['news']['end'])
+    text.clear();dlg.findChild(QCheckBox,'news_coverage_confirm').setChecked(True)
+   else:text.setPlainText('XAUUSDm | 24/7')
+   next(x for x in dlg.findChildren(QPushButton) if x.text()=='SIMPAN DRAFT').click()
+  except Exception as e:errors.append(str(e))
+ try:
+  for kind in ('news','weekend'):
+   QTimer.singleShot(10,lambda k=kind:fill(k))
+   QTimer.singleShot(2000,lambda:[x.close() for x in d.findChildren(QDialog) if x.isVisible()])
+   d._edit_schedule(kind)
+  assert not errors and sc.snapshot()['news_confirmed']
+  d.snap={'lot_draft_error':False};d._apply_lot_panel({'scanner':[{'symbol':'XAUUSD'}],'lot_draft_error':False})
+  d.cmb_syms.setCurrentText('XAUUSD');d.ent_lot.setText('0.01');d._apply_lot()
+  deadline=time.monotonic()+3
+  while d._lot_draft_pending and time.monotonic()<deadline:QTest.qWait(20)
+  assert lot.snapshot()['lots']=={'XAUUSD':'0.01'}
+  b=FakeBroker();session=FakeSession(b,DailyLedger.bootstrap_new(tmp_path/'risk.sqlite'))
+  c=ctx(['XAUUSDm']);c.pop('schedule');c['pairs']['XAUUSDm']['canonical']='XAUUSD';pairs=c.pop('pairs')
+  r=session.cycle_from_drafts(lot_snapshot=lot.snapshot(),pairs=pairs,schedule=sc.snapshot(),**c)
+  assert len(r['opened'])==1 and not r['allow_live']
+  event_time=datetime.fromtimestamp(NOW+60+1800,WIB)
+  edited=sc.snapshot();edited['data']['news']['events']=[{'date':event_time.strftime('%Y-%m-%d'),'time':event_time.strftime('%H:%M'),'currency':'USD','title':'FIKTIF'}]
+  sc.save(edited['data'],edited['revision'],True);c['now']=NOW+60
+  r=session.cycle_from_drafts(lot_snapshot=lot.snapshot(),pairs=pairs,schedule=sc.snapshot(),**c)
+  assert len(r['news_closed'])==1 and not b.positions() and not r['allow_live']
+ finally:
+  d.close();srv.shutdown();srv.server_close();th.join()

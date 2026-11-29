@@ -10,9 +10,16 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 
 - **Daily loss:** latch Rp810.000 dari baseline equity WIB per server/login, disimpan dalam SQLite uji; contoh Rp5.000.000 memicu pada Rp4.190.000, tetap berhenti meski equity pulih hari yang sama, reset pada hari WIB berikutnya. Ledger hilang/rusak ditolak dan tidak dibuat ulang diam-diam. Perlu verifikasi lebih lanjut atas integritas file, waktu/koneksi tepercaya, pemulihan, dan pemrosesan atomik bersama broker.
 - **SL dan trailing:** kalkulator rencana berdasar lot manual, tick size/value, bid/ask, stop-level dan estimasi biaya. Hasilnya bukan bukti SL terpasang; tidak memasang TP tetap. Rencana trailing tidak memperlebar SL yang ada. Spesifikasi dan ownership wajib dibuktikan oleh broker sebelum ada pemakaian nyata.
-- **News dan weekend:** adapter untuk jadwal dashboard memeriksa jam WIB, simbol persis broker, rentang, dan mapping mata uang eksplisit. Konfirmasi bahwa cakupan news lengkap wajib diberikan; UI saat ini belum memiliki mekanisme konfirmasi tersebut. Close news simulasi diproses tanpa bergantung pair ON atau daily-loss latch.
+- **News dan weekend:** adapter untuk jadwal dashboard memeriksa jam WIB, simbol persis broker, rentang, dan mapping mata uang eksplisit. Konfirmasi cakupan news disediakan di UI branch WIP sebagai draft, bukan di main v4.76. Perubahan news membatalkan konfirmasi sampai pengguna menyatakannya ulang. Konfirmasi pengguna tidak memverifikasi kelengkapan kalender secara independen. Close news simulasi diproses tanpa bergantung pair ON atau daily-loss latch.
 - **Entry dan kapasitas:** fungsi strategi dan seleksi paper dipakai dengan broker palsu dalam memori: maksimal 2 posisi palsu S4 berbeda pair; posisi manual palsu memblokir pair yang sama, namun tidak mengambil slot S4. Prioritas kandidat mengikuti waktu konfirmasi, bukan probabilitas profit. Dedup/sinkronisasi hanya di satu proses palsu, belum aman untuk broker nyata atau restart.
 - **Isolasi:** kelas uji hanya menerima tipe broker palsu lokal; tidak menerima adapter MT4/MT5. Contoh trace: `trace_fake.py`.
+
+## Pembaruan draft lot dan alur UI-ke-simulasi
+
+- Input lot manual disimpan secara terpisah sebagai draft, tanpa mengimpor lot aktif lama dan tanpa mengaktifkan entry. Nilai belum divalidasi ke spesifikasi broker.
+- UI WIP memiliki checkbox konfirmasi cakupan news; API menyimpan status konfirmasi, perubahan kalender membatalkannya kecuali dikonfirmasi ulang. Data jadwal lama dimigrasikan secara aman sebagai belum terkonfirmasi.
+- Uji UI Qt offscreen → API lokal → penyimpanan draft → fake broker berhasil membuka satu posisi palsu dengan rencana SL dan tanpa TP harga tetap, kemudian menutupnya saat news fiktif. Ini **bukan** order terminal/demo/live. Nama pair dan mapping mata uang dibuat eksplisit di tes.
+- Perubahan ini hanya pada branch pengembangan. **Jangan gunakan jadwal fiktif untuk trading.** Menu pada main dan bot yang terpasang di VPS tidak diperbarui oleh branch ini.
 
 ## Trace uji terisolasi
 
@@ -24,7 +31,7 @@ Akun dan seluruh posisi berikut adalah fiktif:
 4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
 5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
 
-Pengujian lengkap: **463 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+Pengujian lengkap terakhir: **490 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
 
 ## Masih wajib sebelum otomatis bisa diaktifkan
 

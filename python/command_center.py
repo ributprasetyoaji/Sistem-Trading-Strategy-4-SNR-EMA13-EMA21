@@ -56,6 +56,7 @@ import cc_strategy3 as cc_strategy2                   # noqa: E402  (S3 TEMPLATE
 import github_hist                                    # noqa: E402
 from cc_telegram_s4 import Telegram                  # noqa: E402
 from cc_s4_schedule import ScheduleStore              # noqa: E402
+from cc_s4_lot_draft import LotDraftStore              # noqa: E402
 
 
 def _disk_free_mb(path="."):
@@ -182,6 +183,7 @@ class CommandCenter:
         self.status_lock = threading.Lock()
         self.telegram = Telegram()
         self.schedule = ScheduleStore()  # hanya menyimpan; trading belum aktif
+        self.lot_draft = LotDraftStore()  # bukan lot aktif, tidak dipakai order
         self._last_mt5_try = 0.0
         self._last_close_ts = 0.0
         self._rate_ts = 0.0
@@ -1055,6 +1057,7 @@ class CommandCenter:
                           "digits": top["digits"], "price": top["price"]}
 
         trade_on = False  # v4.53: tidak ada jalur trading saat template kosong
+        lot_draft = self.lot_draft.snapshot()
         sessions = _session_states()
         return {
             "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1117,8 +1120,10 @@ class CommandCenter:
                      "consec_losses": self.risk.consec_losses,
                      "pause_until": self.risk.pause_until,
                      "trade_on": trade_on},
+            "lot_draft_error": lot_draft['error'],
             "scanner": [dict(r0,
                              sw=self.pair_on(r0.get("symbol")),
+                             lot_draft=lot_draft['lots'].get(r0.get('symbol')),
                              lot=0.0)
                         for r0 in scanner],
             "confluence": confluence,

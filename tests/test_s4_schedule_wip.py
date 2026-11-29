@@ -151,3 +151,47 @@ def test_header_transitions_one_row_to_two_rows(monkeypatch):
                 assert d.hero.height()==78
                 assert d.btn_news.y()>d.btn_modules.y()
     finally:d.close()
+
+
+def test_confirmation_legacy_migration_invalidation_and_weekend_edit(tmp_path):
+    p=tmp_path/'s.json';p.write_text(json.dumps({'revision':5,'data':sample()}))
+    s=S.ScheduleStore(str(p));assert not s.snapshot()['news_confirmed']
+    assert s.save(sample(),5,True)['news_confirmed']
+    assert S.ScheduleStore(str(p)).snapshot()['news_confirmed']
+    d=sample();d['weekend'][0]['close_time']='23:00'
+    assert s.save(d,6)['news_confirmed']  # Weekend tidak mengubah kalender.
+    d['news']['events'][0]['time']='20:00'
+    assert not s.save(d,7)['news_confirmed']  # Perubahan news tanpa konfirmasi eksplisit.
+    with pytest.raises(ValueError):s.save(d,8,'true')
+    assert not s.snapshot()['news_confirmed'] and s.snapshot()['revision']==8
+
+
+def test_confirmation_requires_dates_and_cannot_repair_corrupt_file(tmp_path):
+    p=tmp_path/'s.json';s=S.ScheduleStore(str(p))
+    with pytest.raises(ValueError):s.save(S.EMPTY,0,True)
+    p.write_text(json.dumps({'revision':0,'data':S.EMPTY,'news_confirmed':True}))
+    s=S.ScheduleStore(str(p));assert s.snapshot()['error']
+    with pytest.raises(ValueError):s.save(sample(),0,True)
+
+
+def test_qt_confirmation_cleared_when_editing(tmp_path,monkeypatch):
+    os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+    import cc_qtdashboard as Q
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication,QDialog,QCheckBox,QTextEdit,QPushButton
+    app=QApplication.instance() or QApplication([])
+    s=S.ScheduleStore(str(tmp_path/'s.json'));s.save(sample(),0,True)
+    srv=API.make_server(SimpleNamespace(schedule=s),0,'');th=threading.Thread(target=srv.serve_forever,daemon=True);th.start()
+    monkeypatch.setattr(Q.Dash,'_poll_loop',lambda self:None)
+    d=Q.Dash();d.active_port=srv.server_port;d._ui_engine_ok=True
+    seen=[]
+    def edit():
+        dlg=next(x for x in d.findChildren(QDialog) if x.isVisible())
+        check=dlg.findChild(QCheckBox,'news_coverage_confirm');seen.append(check.isChecked())
+        editor=dlg.findChild(QTextEdit);editor.setPlainText(editor.toPlainText()+' edited')
+        seen.append(check.isChecked());next(x for x in dlg.findChildren(QPushButton) if x.text()=='SIMPAN DRAFT').click()
+    try:
+        QTimer.singleShot(10,edit);QTimer.singleShot(2000,lambda:[x.close() for x in d.findChildren(QDialog) if x.isVisible()])
+        d._edit_schedule('news')
+        assert seen==[True,False] and not s.snapshot()['news_confirmed']
+    finally:d.close();srv.shutdown();srv.server_close();th.join()

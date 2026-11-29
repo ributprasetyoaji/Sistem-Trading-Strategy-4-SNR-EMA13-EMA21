@@ -7,7 +7,7 @@ import cc_s4_schedule_guard as G
 
 def ts(s):return datetime.fromisoformat(s).timestamp()
 def snapshot():
- return {'error':False,'revision':1,'data':{'news':{'start':'2026-06-01','end':'2026-06-30','events':[{'date':'2026-06-10','time':'13:30','currency':'USD','title':'FIKTIF'}]},'weekend':[{'symbol':'XAUUSDm','always_open':False,'close_day':4,'close_time':'22:00','open_day':0,'open_time':'05:00'}]}}
+ return {'error':False,'news_confirmed':True,'revision':1,'data':{'news':{'start':'2026-06-01','end':'2026-06-30','events':[{'date':'2026-06-10','time':'13:30','currency':'USD','title':'FIKTIF'}]},'weekend':[{'symbol':'XAUUSDm','always_open':False,'close_day':4,'close_time':'22:00','open_day':0,'open_time':'05:00'}]}}
 
 
 def test_schedule_requires_explicit_confirmation_and_exact_symbol():

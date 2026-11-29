@@ -1,7 +1,8 @@
 """Adapter jadwal manual untuk paper. Tidak terhubung ke engine atau order.
 
-Coverage wajib mendapat attestation eksplisit dari pemanggil; UI 4.76 belum
-menyediakan attestation tersebut. Daftar kosong tidak otomatis lengkap.
+Coverage wajib dikonfirmasi eksplisit pada snapshot dan oleh pemanggil.
+UI pada branch WIP menyediakan konfirmasi draft; main v4.76 belum.
+Daftar kosong tidak otomatis lengkap.
 """
 from datetime import datetime, timedelta, timezone
 import math
@@ -18,7 +19,7 @@ def prepare_schedule(snapshot, symbol, currencies, *, news_coverage_confirmed):
     dan konfirmasi kalender diberikan secara eksplisit, tidak disimpulkan.
     """
     try:
-        if not isinstance(snapshot,dict) or snapshot.get('error') is not False or news_coverage_confirmed is not True:
+        if not isinstance(snapshot,dict) or snapshot.get('error') is not False or snapshot.get('news_confirmed') is not True or news_coverage_confirmed is not True:
             return None
         if not isinstance(symbol,str) or not symbol or not isinstance(currencies,(list,tuple)) or not currencies:return None
         if any(not isinstance(x,str) or len(x)!=3 or not x.isascii() or not x.isalpha() for x in currencies):return None

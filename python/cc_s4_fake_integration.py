@@ -52,6 +52,22 @@ class FakeSession:
         if type(broker) is not FakeBroker:raise TypeError('HANYA_FAKE_BROKER')
         self.broker=broker;self.ledger=ledger
 
+    def cycle_from_drafts(self, *, lot_snapshot, pairs, **kwargs):
+        """Uji alur data draft -> fake; lot tetap divalidasi terhadap spec palsu.
+
+        Mapping canonical -> symbol broker diberikan secara eksplisit. Hanya
+        membaca snapshot; bukan persetujuan trading atau validasi broker nyata.
+        """
+        result={'opened':[],'news_closed':[],'trailed':[],'blocked':{},'allow_live':False}
+        if not isinstance(lot_snapshot,dict) or lot_snapshot.get('error') is not False or not isinstance(lot_snapshot.get('lots'),dict) or not isinstance(pairs,dict):
+            result['error']='DRAFT_LOT_TIDAK_VALID';return result
+        mapped=copy.deepcopy(pairs)
+        for broker_symbol,settings in mapped.items():
+            if not isinstance(settings,dict):continue
+            canonical=settings.pop('canonical',None)
+            settings['lot']=lot_snapshot['lots'].get(canonical) if isinstance(canonical,str) else None
+        return self.cycle(pairs=mapped,**kwargs)
+
     def cycle(self, *, now, server, login, currency, equity, connected,
               schedule, news_coverage_confirmed, pairs):
         """Paper cycle dalam lock fake. Tidak memicu transaksi di luar memori."""

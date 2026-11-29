@@ -76,30 +76,37 @@ class ScheduleStore:
     """Pembaruan atomik, memakai revisi agar tidak menimpa perubahan lain."""
     def __init__(self,path='data/s4_schedule.json'):
         self.path=path;self.lock=threading.RLock();self.revision=0
-        self.data=copy.deepcopy(EMPTY);self.error=False
+        self.data=copy.deepcopy(EMPTY);self.error=False;self.news_confirmed=False
         try:
             with open(path,encoding='utf-8') as f: obj=json.load(f)
-            if not isinstance(obj,dict) or set(obj)!={'revision','data'} or isinstance(obj['revision'],bool) or not isinstance(obj['revision'],int) or obj['revision']<0:
+            if not isinstance(obj,dict) or set(obj) not in ({'revision','data'}, {'revision','data','news_confirmed'}) or isinstance(obj['revision'],bool) or not isinstance(obj['revision'],int) or obj['revision']<0:
                 raise ValueError('File tidak valid')
             self.data=validate(obj['data']);self.revision=obj['revision']
+            self.news_confirmed=obj.get('news_confirmed',False)
+            if not isinstance(self.news_confirmed,bool) or (self.news_confirmed and not self.data['news']['start']):raise ValueError('Konfirmasi tidak valid')
         except FileNotFoundError:pass
         except (OSError,ValueError,TypeError,KeyError):self.error=True
     def snapshot(self):
-        with self.lock:return {'revision':self.revision,'data':copy.deepcopy(self.data),'error':self.error,'trading_active':False}
-    def save(self,data,revision):
+        with self.lock:return {'revision':self.revision,'data':copy.deepcopy(self.data),'error':self.error,'trading_active':False,'news_confirmed':self.news_confirmed}
+    def save(self,data,revision,news_confirmed=None):
         with self.lock:
             if self.error:raise ValueError('File jadwal rusak; tidak ditimpa')
             if isinstance(revision,bool) or not isinstance(revision,int) or revision!=self.revision:raise ValueError('Jadwal berubah; muat ulang')
             clean=validate(data);rev=self.revision+1
+            if news_confirmed is not None and not isinstance(news_confirmed,bool):raise ValueError('Konfirmasi harus boolean')
+            if news_confirmed is None:
+                confirmed=self.news_confirmed if clean['news']==self.data['news'] else False
+            else:confirmed=news_confirmed
+            if confirmed and not clean['news']['start']:raise ValueError('Rentang news harus diisi sebelum konfirmasi')
             parent=os.path.dirname(os.path.abspath(self.path));os.makedirs(parent,exist_ok=True);tmp=None
             try:
                 with tempfile.NamedTemporaryFile('w',dir=parent,encoding='utf-8',prefix='.jadwal_',delete=False) as f:
-                    tmp=f.name;json.dump({'revision':rev,'data':clean},f,ensure_ascii=False,allow_nan=False)
+                    tmp=f.name;json.dump({'revision':rev,'data':clean,'news_confirmed':confirmed},f,ensure_ascii=False,allow_nan=False)
                     f.flush();os.fsync(f.fileno())
                 os.replace(tmp,self.path);tmp=None
             finally:
                 if tmp:
                     try:os.unlink(tmp)
                     except OSError:pass
-            self.data=clean;self.revision=rev
+            self.data=clean;self.revision=rev;self.news_confirmed=confirmed
             return self.snapshot()
