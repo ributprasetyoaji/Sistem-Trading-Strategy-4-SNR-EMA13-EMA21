@@ -34,7 +34,7 @@ def test_menu_order_ikon_popup_tanpa_panel_lama(monkeypatch):
         # ruang log di kolom kanan digunakan setelah sesi/modul dipindah.
         assert d.log_panel.height() > 250
         d.resize(1024,740);a.processEvents()
-        assert not d.hero_title.isVisible()
+        assert d.hero_title.isVisible()
         assert d.btn_halt.mapTo(d,d.btn_halt.rect().bottomRight()).x() < d.width()
         assert d.lb_clock.mapTo(d,d.lb_clock.rect().bottomRight()).x() < d.width()
     finally:d.close()

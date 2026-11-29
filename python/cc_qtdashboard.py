@@ -420,6 +420,30 @@ class GoldText(QWidget):
         p.drawText(self.rect(), Qt.AlignVCenter | Qt.AlignHCenter, self.txt)
 
 
+class HeaderOrnament(QWidget):
+    """Ornamen garis dekoratif statis; bukan harga/indikator pasar."""
+    def __init__(self):
+        super().__init__()
+        self.setMinimumWidth(0)
+        self.setMinimumHeight(20)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setToolTip("Ornamen dekoratif, bukan data harga")
+
+    def paintEvent(self, _event):
+        w, h = self.width(), self.height()
+        if w < 40:
+            return
+        p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(qcol(GOLD2, 70), 1))
+        p.drawLine(QPointF(5,h*0.76),QPointF(w-5,h*0.76))
+        xy=((0.00,0.65),(0.16,0.65),(0.22,0.47),(0.30,0.60),
+            (0.38,0.39),(0.46,0.52),(0.54,0.31),(0.62,0.48),
+            (0.70,0.27),(0.78,0.43),(0.86,0.33),(0.93,0.46),(1.0,0.46))
+        p.setPen(QPen(qcol(GOLD, 95),1.2))
+        p.drawPolyline(QPolygonF([QPointF(5+(w-10)*x,h*y) for x,y in xy]))
+        p.end()
+
+
 class GlobeCyber(QWidget):
     """BOLA DUNIA CYBER: wireframe globe berputar (gaya hacker net).
 
@@ -1778,17 +1802,19 @@ class Dash(QWidget):
         hero = HeroBar()
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(8, 4, 8, 4)
-        hl.setSpacing(4)
+        hl.setSpacing(3)
         hl.addWidget(Crown())
         hl.addWidget(GoldText("RBT FX", 14))
-        self.hero_title = QLabel(" TRADING ALGO SYSTEM ")
-        f = sans(9, True)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 0.6)
-        self.hero_title.setFont(f)
-        self.hero_title.setStyleSheet("color:%s;border:1px solid %s;border-radius:3px;"
-                                     "padding:2px 7px;background:transparent;" % (GOLD, GOLD2))
+        divider=QFrame();divider.setFixedSize(1,26)
+        divider.setStyleSheet("background:%s;border:0;" % GOLD2)
+        hl.addSpacing(4);hl.addWidget(divider);hl.addSpacing(4)
+        self.hero_title = QLabel("TRADING ALGO SYSTEM")
+        self.hero_title.setStyleSheet("color:#f4dfa7;font-weight:bold;background:transparent;border:0;")
         hl.addWidget(self.hero_title)
-        hl.addStretch(1)
+        self.hero_ornament = HeaderOrnament()
+        hl.addWidget(self.hero_ornament,1)
+        self._header_compact = None
+        self._resize_header()
 
         def button(text, icon):
             b = QPushButton(text)
@@ -2235,10 +2261,21 @@ class Dash(QWidget):
         super().resizeEvent(e)
         if getattr(self, "scan", None):
             self.scan.setGeometry(self.rect())
-        # Pada layar sempit, sembunyikan judul dekoratif agar semua menu,
-        # tombol sistem, dan jam tetap terlihat tanpa terpotong.
-        if getattr(self, "hero_title", None):
-            self.hero_title.setVisible(self.width() >= 1210)
+        self._resize_header()
+
+    def _resize_header(self):
+        """Ukuran judul adaptif; ornamen mengalah lebih dulu daripada menu."""
+        if not getattr(self, "hero_title", None):
+            return
+        tier = 0 if self.width() < 1060 else (1 if self.width() < 1200 else 2)
+        if tier == getattr(self, "_header_compact", None):
+            return
+        self._header_compact = tier
+        font = sans((7, 8, 10)[tier], True)
+        font.setLetterSpacing(QFont.AbsoluteSpacing, 0.4 if tier == 2 else 0.0)
+        self.hero_title.setFont(font)
+        # Tetap ikut layout agar sisa ruang tidak memperlebar tombol menu.
+        self.hero_ornament.setVisible(True)
 
     # ---- interaksi ----
     def _set_tab(self, n):
