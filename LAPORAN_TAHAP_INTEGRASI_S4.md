@@ -29,6 +29,12 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 - Setelah branch pengembangan tersedia pada komputer Windows yang menjalankan MT5 dan paket Python `MetaTrader5`, contoh pemeriksaan: `python python/cc_s4_mt5_demo_preflight.py XAUUSD 0.01`. Gunakan nama simbol broker persis; untuk USTEC volume 0,01 bisa ditolak bila minimum broker lebih tinggi. Jangan bagikan login, password atau token.
 - Screenshot terbaru pengguna menampilkan v4.76, pesan entry dan exit OFF dan balance/equity Rp5.000.000. Angka tersebut belum membuktikan eksekusi atau memastikan sumbernya tanpa pemeriksaan langsung. `main` dan VPS belum diubah.
 
+## Persiapan identitas posisi dan deduplikasi order demo
+
+- Pembaca snapshot MT5 eksperimental membaca seluruh posisi akun demo hedging tanpa memfilter posisi manual dan menolak ketika snapshot tidak tersedia atau identitas akun berubah saat pembacaan. Pembaca tidak mengirim order dan tidak terhubung ke engine. Pembacaan beberapa panggilan MT5 **tidak atomik**.
+- Journal SQLite eksperimental mengikat identitas satu akun/magic, mencatat reservasi sinyal, memblokir sinyal ganda, pair yang sudah punya posisi, lebih dari dua slot S4, dan reservasi/percobaan yang statusnya belum pasti setelah restart. Pengujian race menunjukkan dua penulis bersamaan hanya menghasilkan satu reservasi. Konfirmasi posisi saat ini hanya helper **FAKE**, bukan bukti broker.
+- Belum ada pemulihan/reconciliation broker untuk order yang hasilnya tidak pasti, atau pemeriksaan integritas jika file diganti. Journal dan snapshot belum mengizinkan transaksi dan tidak menjamin keamanan live atau demo.
+
 ## Trace uji terisolasi
 
 Akun dan seluruh posisi berikut adalah fiktif:
@@ -39,7 +45,7 @@ Akun dan seluruh posisi berikut adalah fiktif:
 4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
 5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
 
-Pengujian lengkap terakhir: **517 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+Pengujian lengkap terakhir: **539 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
 
 ## Masih wajib sebelum otomatis bisa diaktifkan
 

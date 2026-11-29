@@ -27,7 +27,7 @@ Pengujian mencakup data sintetis, broker palsu dalam memori, SQLite sementara, A
 - Seleksi paper mengurutkan waktu penutupan M1; posisi non-S4 tidak memakai slot S4, tetapi tetap memblokir pair yang sama. Kepemilikan dan kapasitas belum diverifikasi secara atomik di broker.
 - `cc_s4_daily_ledger.py`: latch daily-loss persisten per server/login pada SQLite, hanya persiapan. Bila ledger hilang/invalid, check menolak entry; bootstrap baru harus eksplisit. Integritas terhadap file yang diganti, jam/koneksi tepercaya dan migrasi akun masih perlu pengamanan.
 - `cc_s4_stop_planning.py`: perencanaan SL dan trailing berdasarkan spesifikasi tick/lot/estimasi biaya; bukan harga/SL broker terpasang.
-- `cc_s4_schedule_guard.py`: adapter jadwal paper, memerlukan konfirmasi cakupan kalender dan mapping mata uang eksplisit yang belum disediakan UI.
+- `cc_s4_schedule_guard.py`: adapter jadwal paper, memerlukan konfirmasi cakupan kalender dan mapping mata uang eksplisit; UI WIP menyediakan konfirmasi cakupan, tetapi pemetaan mata uang untuk engine belum disediakan.
 - `cc_s4_fake_integration.py`: uji gabungan entry, SL, trailing, news close, latch dan 2 slot menggunakan **broker tiruan dalam memori**, tidak menerima adapter MT4/MT5. Sinkronisasi dan dedup hanya berlaku pada instance fake dalam satu proses.
 - Pengujian tambahan menggunakan data/posisi palsu saja. Engine, chart dan adaptor broker belum memanggil modul draft ini.
 
