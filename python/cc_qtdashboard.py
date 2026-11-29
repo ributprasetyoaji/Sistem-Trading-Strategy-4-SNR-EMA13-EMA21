@@ -190,8 +190,10 @@ QPushButton#topmenu { background: #46464d; color: #ffffff;
   font-size: 7pt; font-weight: bold; }
 QPushButton#topmenu:hover { background: #595962; }
 QPushButton#topmenu::menu-indicator { image: none; width: 0px; }
-QMenu#headerpopup { background: #15151f; color: #f0f1fa;
-  border: 1px solid #68666a; border-radius: 6px; padding: 4px; }
+QMenu#headerpopup { background: #11131c; color: #f0f1fa;
+  border: 1px solid #a58748; border-radius: 8px; padding: 4px; }
+QFrame#popuprow { background: #171923; border: 1px solid #292b39;
+  border-radius: 5px; }
 QPushButton#haltbtn { background-color: qlineargradient(y1:0,y2:1,
   stop:0 #3d0f1c, stop:1 #25060e); color: %s;
   border: 1px solid #6b2135; border-radius: 10px; padding: 2px 7px;
@@ -1554,6 +1556,100 @@ def _top_icon(name):
     return QIcon(pix)
 
 
+class InfoIcon(QWidget):
+    """Ikon garis emas vektor; tidak bergantung font, emoji atau jaringan."""
+    def __init__(self, kind, size=26):
+        super().__init__()
+        self.kind = kind
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.scale(self.width() / 48.0, self.height() / 48.0)
+        pen = QPen(QColor(GOLD), 2.1)
+        pen.setCapStyle(Qt.RoundCap); pen.setJoinStyle(Qt.RoundJoin)
+        p.setPen(pen); p.setBrush(Qt.NoBrush)
+        k = self.kind
+        if k == "developer" or k == "account":
+            p.drawEllipse(QRectF(17, 4, 14, 14))
+            p.drawArc(QRectF(7, 17, 34, 28), 5 * 16, 170 * 16)
+            if k == "developer":
+                p.drawRoundedRect(QRectF(12, 29, 24, 13), 2, 2)
+                p.drawLine(QPointF(9, 44), QPointF(39, 44))
+                p.drawEllipse(QRectF(23, 34, 2, 2))
+        elif k == "phone":
+            path = QPainterPath(); path.moveTo(12, 7); path.cubicTo(5, 10, 9, 23, 18, 31)
+            path.cubicTo(27, 40, 39, 42, 41, 34); path.lineTo(32, 28); path.lineTo(27, 33)
+            path.cubicTo(21, 30, 17, 25, 15, 20); path.lineTo(20, 15); path.closeSubpath(); p.drawPath(path)
+        elif k == "location":
+            path = QPainterPath(); path.moveTo(24, 44); path.cubicTo(18, 35, 11, 26, 11, 18)
+            path.cubicTo(11, 0, 37, 0, 37, 18); path.cubicTo(37, 26, 30, 35, 24, 44); p.drawPath(path)
+            p.drawEllipse(QRectF(20, 14, 8, 8))
+        elif k == "modules":
+            for x,y in ((16,4),(4,23),(28,23)):
+                path=QPainterPath();path.moveTo(x+8,y);path.lineTo(x+16,y+5);path.lineTo(x+16,y+15)
+                path.lineTo(x+8,y+20);path.lineTo(x,y+15);path.lineTo(x,y+5);path.closeSubpath()
+                path.moveTo(x,y+5);path.lineTo(x+8,y+10);path.lineTo(x+16,y+5);path.moveTo(x+8,y+10);path.lineTo(x+8,y+20);p.drawPath(path)
+        elif k in ("system", "terminal", "engine"):
+            p.drawRoundedRect(QRectF(4, 6, 40, 28), 3, 3)
+            p.drawLine(QPointF(24, 34),QPointF(24, 41));p.drawLine(QPointF(14, 42),QPointF(34, 42))
+            if k == "engine":
+                p.drawLine(QPointF(11,20),QPointF(18,26));p.drawLine(QPointF(18,26),QPointF(11,31));p.drawLine(QPointF(23,29),QPointF(35,29))
+        elif k in ("risk", "daily"):
+            path=QPainterPath();path.moveTo(24,4);path.lineTo(39,10);path.lineTo(37,24)
+            path.cubicTo(35,34,30,39,24,43);path.cubicTo(18,39,13,34,11,24);path.lineTo(9,10);path.closeSubpath();p.drawPath(path)
+            if k == "daily": p.drawEllipse(QRectF(20,17,10,10))
+        elif k == "calendar":
+            p.drawRoundedRect(QRectF(7,9,34,32),2,2);p.drawLine(QPointF(7,18),QPointF(41,18))
+            p.drawLine(QPointF(16,5),QPointF(16,13));p.drawLine(QPointF(32,5),QPointF(32,13))
+            for x in (16,24,32):
+                for y in (25,33): p.drawPoint(QPointF(x,y))
+        elif k == "scanner":
+            p.drawEllipse(QRectF(7,7,24,24));p.drawLine(QPointF(28,28),QPointF(40,40))
+        elif k == "strategy":
+            p.drawEllipse(QRectF(9,9,30,30));p.drawEllipse(QRectF(19,19,10,10))
+            for x1,y1,x2,y2 in ((24,3,24,9),(24,39,24,45),(3,24,9,24),(39,24,45,24)):
+                p.drawLine(QPointF(x1,y1),QPointF(x2,y2))
+        elif k == "trade":
+            path=QPainterPath();path.moveTo(27,4);path.lineTo(12,26);path.lineTo(23,26);path.lineTo(20,44);path.lineTo(37,20);path.lineTo(26,20);path.closeSubpath();p.drawPath(path)
+        elif k == "trailing":
+            for x,y in ((10,27),(19,21),(28,15),(37,8)):p.drawLine(QPointF(x,40),QPointF(x,y))
+        elif k == "news":
+            p.drawEllipse(QRectF(8,37,3,3));p.drawArc(QRectF(7,25,14,14),0,90*16);p.drawArc(QRectF(7,15,24,24),0,90*16);p.drawArc(QRectF(7,5,34,34),0,90*16)
+        p.end()
+
+
+def _popup_text(text, size=9, color=TX, bold=False, center=False):
+    label = QLabel(text)
+    label.setStyleSheet("color:%s;font-size:%dpt;font-weight:%s;background:transparent;border:0;" %
+                        (color, size, "bold" if bold else "normal"))
+    if center: label.setAlignment(Qt.AlignCenter)
+    return label
+
+
+def _popup_divider():
+    line = QFrame(); line.setFixedHeight(1)
+    line.setStyleSheet("background:#9b814b;border:0;")
+    return line
+
+
+def _popup_heading(layout, kind, title, subtitle, centered=True):
+    icon = InfoIcon(kind, 64 if centered else 42)
+    if centered:
+        layout.addWidget(icon, 0, Qt.AlignHCenter)
+        layout.addWidget(_popup_text(title, 13, TX, True, True))
+        layout.addWidget(_popup_text(subtitle, 9, DIM, False, True))
+    else:
+        row=QHBoxLayout(); row.setSpacing(10);row.addWidget(icon)
+        labels=QVBoxLayout();labels.setSpacing(2)
+        labels.addWidget(_popup_text(title, 13, GOLD, True))
+        labels.addWidget(_popup_text(subtitle, 9, DIM))
+        row.addLayout(labels);row.addStretch(1);layout.addLayout(row)
+    layout.addSpacing(5);layout.addWidget(_popup_divider());layout.addSpacing(5)
+
+
 # --------------------------------------------------------------- jendela ----
 class Dash(QWidget):
     def __init__(self, ports=None, shot=None):
@@ -1617,17 +1713,15 @@ class Dash(QWidget):
         return bar
 
     def _chip(self, title):
-        f = QFrame()
-        f.setObjectName("chip")
-        v = QVBoxLayout(f)
-        v.setContentsMargins(4, 1, 4, 1)
-        v.setSpacing(0)
-        t = QLabel(title)
-        t.setObjectName("chipt")
-        val = QLabel("-")
-        val.setObjectName("chipv")
-        v.addWidget(t)
-        v.addWidget(val)
+        icons = {"PYTHON ENGINE":"engine", "MTS":"terminal", "AKUN":"account",
+                 "RISK MANAGER":"risk", "DAILY PROTECTION":"daily", "WEEKEND GUARD":"calendar"}
+        f=QFrame(); f.setObjectName("popuprow")
+        row=QHBoxLayout(f); row.setContentsMargins(9, 6, 9, 6); row.setSpacing(10)
+        row.addWidget(InfoIcon(icons[title], 25))
+        texts=QVBoxLayout();texts.setSpacing(1)
+        t=_popup_text(title, 8, TX, True); t.setObjectName("chipt")
+        val=_popup_text("-", 8, DIM);val.setObjectName("chipv")
+        texts.addWidget(t);texts.addWidget(val);row.addLayout(texts,1)
         return f, val
 
     def _build(self):
@@ -1679,45 +1773,57 @@ class Dash(QWidget):
 
         self.btn_modules = button("MODULS", "modules")
         module_panel = QWidget()
-        module_panel.setMinimumWidth(250)
+        module_panel.setFixedWidth(310)
         ml = QVBoxLayout(module_panel)
-        ml.setContentsMargins(8, 6, 8, 6)
-        ml.setSpacing(5)
+        ml.setContentsMargins(14, 10, 14, 10);ml.setSpacing(5)
+        _popup_heading(ml, "modules", "MODULS", "Status Modul Sistem")
         self.lb_mods = {}
-        for nm in ("SCANNER", "STRATEGY", "RISK MANAGER", "TRADE ENGINE",
-                   "TRAILING SYSTEM", "NEWS FILTER"):
-            row = QHBoxLayout()
-            name = QLabel(nm)
-            name.setStyleSheet("color:#f0f1fa;font-size:8pt;background:transparent;")
-            value = QLabel("[--]")
-            value.setStyleSheet("color:#8a8fa8;font-size:8pt;background:transparent;")
-            row.addWidget(name); row.addStretch(1); row.addWidget(value)
-            ml.addLayout(row)
-            self.lb_mods[nm] = value
+        icons = ("scanner", "strategy", "risk", "trade", "trailing", "news")
+        for nm, icon in zip(("SCANNER", "STRATEGY", "RISK MANAGER", "TRADE ENGINE",
+                             "TRAILING SYSTEM", "NEWS FILTER"), icons):
+            box=QFrame();box.setObjectName("popuprow")
+            row=QHBoxLayout(box);row.setContentsMargins(8, 4, 8, 4);row.setSpacing(8)
+            row.addWidget(InfoIcon(icon, 23))
+            row.addWidget(_popup_text(nm, 8, TX, True), 1)
+            value=_popup_text("[--]", 8, DIM, True, True);value.setMinimumWidth(57)
+            row.addWidget(value);ml.addWidget(box);self.lb_mods[nm]=value
+        ml.addSpacing(4);ml.addWidget(_popup_divider());ml.addSpacing(3)
+        self.lb_modules_footer=_popup_text("STATUS MODUL TIDAK DIKETAHUI", 7, DIM, True, True)
+        self.lb_modules_footer.setWordWrap(True);ml.addWidget(self.lb_modules_footer)
         self.menu_modules = popup(self.btn_modules, module_panel)
 
         self.btn_system = button("SISTEM TRADING", "system")
         system_panel = QWidget()
-        system_panel.setMinimumWidth(270)
+        system_panel.setFixedWidth(370)
         sl = QVBoxLayout(system_panel)
-        sl.setContentsMargins(5, 5, 5, 5)
-        sl.setSpacing(3)
+        sl.setContentsMargins(14, 12, 14, 12);sl.setSpacing(5)
+        _popup_heading(sl, "system", "SISTEM TRADING", "Informasi status sistem", False)
         self.ch = {}
         for key in ("PYTHON ENGINE", "MTS", "AKUN", "RISK MANAGER",
                     "DAILY PROTECTION", "WEEKEND GUARD"):
-            fc, val = self._chip(key)
-            sl.addWidget(fc)
-            self.ch[key] = (fc, val)
+            fc, val = self._chip(key);sl.addWidget(fc);self.ch[key] = (fc, val)
+        sl.addSpacing(3);sl.addWidget(_popup_divider())
+        self.lb_system_footer=_popup_text("STATUS SISTEM TIDAK DIKETAHUI", 7, DIM, False, True)
+        sl.addWidget(self.lb_system_footer)
         self.menu_system = popup(self.btn_system, system_panel)
 
         self.btn_developer = button("DEVELOPER", "developer")
         dev_panel = QWidget()
+        dev_panel.setFixedWidth(300)
         dl = QVBoxLayout(dev_panel)
-        dl.setContentsMargins(10, 8, 10, 8)
-        for txt in ("RIBUT PRASETYOAJI", "0811 347 1112", "JOMBANG, JAWA TIMUR, IND"):
-            label = QLabel(txt)
-            label.setStyleSheet("color:#f0f1fa;font-size:9pt;background:transparent;")
-            dl.addWidget(label)
+        dl.setContentsMargins(16, 12, 16, 12);dl.setSpacing(7)
+        _popup_heading(dl, "developer", "DEVELOPER", "Informasi Pengembang")
+        for kind, caption, value in (("account", "NAMA", "RIBUT PRASETYOAJI"),
+                                      ("phone", "KONTAK", "0811 347 1112"),
+                                      ("location", "LOKASI", "JOMBANG, JAWA TIMUR, IND")):
+            box=QFrame();box.setObjectName("popuprow")
+            line=QHBoxLayout(box);line.setContentsMargins(9, 8, 9, 8);line.setSpacing(10)
+            line.addWidget(InfoIcon(kind, 25),0,Qt.AlignTop)
+            text=QVBoxLayout();text.setSpacing(3);text.addWidget(_popup_text(caption, 8, GOLD, True))
+            val=_popup_text(value, 9, TX);val.setWordWrap(True);text.addWidget(val)
+            line.addLayout(text,1);dl.addWidget(box)
+        dl.addSpacing(5);dl.addWidget(_popup_divider());dl.addSpacing(3)
+        dl.addWidget(_popup_text("RBT FX · STRATEGY 4", 8, DIM, True, True))
         self.menu_developer = popup(self.btn_developer, dev_panel)
 
         self.btn_settings = button("PENGATURAN", "settings")
@@ -2480,6 +2586,9 @@ class Dash(QWidget):
             value.setStyleSheet("color:%s;background:transparent;" % RED)
         for value in self.lb_mods.values():
             value.setText("[--]")
+            value.setStyleSheet("color:#a8a9b4;background:#31333f;border-radius:7px;font-size:8pt;font-weight:bold;padding:2px 5px;")
+        self.lb_system_footer.setText("STATUS SISTEM TIDAK DIKETAHUI — OFFLINE")
+        self.lb_modules_footer.setText("STATUS MODUL TIDAK DIKETAHUI — OFFLINE")
         self.sess_info = {k: (None, "OFFLINE") for k in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK")}
         self.sessw.update()
 
@@ -2773,6 +2882,10 @@ class Dash(QWidget):
                 hh, mm, "(Open)" if op else "(Closed)"))
         self.sessw.update()
 
+        # Label bersumber status nyata, bukan contoh statis dari mockup.
+        self.lb_system_footer.setText("MODE SIMULASI" if _sim_chart else "STATUS SISTEM TERKINI")
+        self.lb_modules_footer.setText("STRATEGI KOSONG · ENTRY & EXIT OTOMATIS OFF"
+            if s.get("strategy_empty") else "STATUS MODUL SISTEM")
         # modules
         mods = s.get("modules") or {}
         keymap = {"SCANNER": "scanner", "STRATEGY": "strategy",
@@ -2782,10 +2895,10 @@ class Dash(QWidget):
             on = bool(mods.get(keymap.get(nm, nm.lower()), False))
             lbv.setText("[BEKU]" if s.get("engine_stale") and on else
                         ("[ON]" if on else "[OFF]"))
-            lbv.setStyleSheet("color:%s;font-size:7pt;font-weight:bold;"
-                              "background:transparent;"
-                              % (RED if s.get("engine_stale") and on else
-                                 (GRN if on else "#4a4f6a")))
+            fg, bg = (("#ffffff", "#a32942") if s.get("engine_stale") and on else
+                      (("#071811", "#2ee6a8") if on else ("#e6e8f0", "#555968")))
+            lbv.setStyleSheet("color:%s;background:%s;border-radius:7px;font-size:8pt;"
+                              "font-weight:bold;padding:2px 5px;" % (fg,bg))
 
         # account + info
         up = int(s.get("uptime_min", 0) or 0)
