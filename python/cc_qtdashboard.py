@@ -1267,6 +1267,12 @@ def _chart_time_label(ts, tf, source=""):
         return "--"
 
 
+def _chart_source_display(source):
+    """Hilangkan label SIMULASI hanya dari teks chart, metadata tetap utuh."""
+    return " | ".join(part.strip() for part in str(source or "").split("|")
+                      if part.strip() and part.strip().upper() != "SIMULASI")
+
+
 class Chart(QWidget):
     """Chart kustom mewah: legend OHLC hover, glow, gradient, gold pill."""
 
@@ -1587,9 +1593,9 @@ class Chart(QWidget):
             t0 = _chart_time_label(ohlc[i0][0], tfv, top.get("chart_source_kind"))
             x0 = 4 + i0 * step + step / 2
             p.drawText(QPointF(min(max(x0 - 12, 2), PW - 26), H - 7), t0)
-        source = top.get("chart_source") or ""
+        source = _chart_source_display(top.get("chart_source"))
         if source:
-            p.setPen(QColor(AMBER if "SIMULASI" in source else DIM2))
+            p.setPen(QColor(AMBER if str(top.get("chart_source_kind") or "").upper() == "SIMULASI" else DIM2))
             p.setFont(sans(7))
             p.drawText(QPointF(10, H - 42), source)
         notice = top.get("chart_notice") or ""
