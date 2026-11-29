@@ -1206,10 +1206,40 @@ def _bb_series(vals, period=20, dev=2.1):
     return mid, up, lo
 
 
+def _awesome_series(ohlc):
+    """Awesome Oscillator standar: SMA 5(HL/2) - SMA 34(HL/2).
+
+    None sampai tersedia 34 candle; dihitung pada seluruh histori sebelum
+    pemotongan viewport, sehingga zoom tidak mengubah nilai indikator.
+    """
+    vals = _hl2(ohlc)
+    out = [None] * len(vals)
+    for i in range(33, len(vals)):
+        fast = math.fsum(vals[i-4:i+1]) / 5.0
+        slow = math.fsum(vals[i-33:i+1]) / 34.0
+        out[i] = fast - slow
+    return out
+
+
 # ---- warna indikator chart (user v4.50) ----
 _EMA21_C = "#ff9f2e"      # EMA21 ORANGE
 _EMA8_C = "#128a45"       # EMA8 HIJAU TUA
 _BB_L_C = "#565b7a"       # BB upper/lower ABU-ABU TIPIS
+
+
+def _chart_x_geometry(total, zoom, width):
+    """Visibilitas dan grid X bersama chart harga serta histogram AO."""
+    vis = max(10, min(total, int(round(total / zoom))))
+    actual = min(total, vis)
+    step = max(1.0, (width - 56 - 8) / float(actual))
+    cw = min(48.0, max(0.8, step * 0.72))
+    return vis, step, cw
+
+
+def _ao_color(value, previous):
+    if previous is None or value == previous:
+        return DIM
+    return GRN if value > previous else RED
 
 
 def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None, pan_y=0.0):
@@ -1218,7 +1248,7 @@ def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None, pan_y=0.0):
     FIT memuat indikator dan SL/TP; zoom boleh memotong objek di luar layar.
     """
     total = len(ohlc)
-    vis = max(10, min(total, int(round(total / zoom))))
+    vis, step, cw = _chart_x_geometry(total, zoom, width)
     rows = ohlc[-vis:]
     vals = [float(row[3]) for row in ohlc] + [float(row[2]) for row in ohlc]
     for line in series:
@@ -1251,8 +1281,6 @@ def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None, pan_y=0.0):
         # Pan positif menaikkan rentang harga: gambar mengikuti drag ke bawah.
         shift = (hi - lo) * pan_y
         lo, hi = lo + shift, hi + shift
-    step = max(1.0, (width - 56 - 8) / float(len(rows)))
-    cw = min(48.0, max(0.8, step * 0.72))
     return vis, lo, hi, step, cw
 
 
@@ -1279,13 +1307,14 @@ class Chart(QWidget):
     def __init__(self, dash):
         super().__init__()
         self.dash = dash
-        self.setMinimumHeight(280)  # v4.49 (user): chart BESAR
+        self.setMinimumHeight(280)  # Ukuran besar pada layar lega; adaptif bila layar pendek.
         self.setMouseTracking(True)
         self.mx = self.my = -1
         self.top = {}
         self.zoom = 1.0             # v4.52 (user): 1.0 = lihat semua
         self.pan_y = 0.0            # pergeseran relatif terhadap tinggi viewport
         self._drag_y = None
+        self.ao_panel = None
         self.setToolTip("Scroll: zoom. Setelah zoom, tahan klik kiri dan geser atas/bawah. FIT: reset.")
 
     def _reset_pan(self):
@@ -1300,6 +1329,8 @@ class Chart(QWidget):
         if old_symbol and new_symbol and old_symbol != new_symbol:
             self._reset_pan()
         self.top = new
+        if self.ao_panel is not None:
+            self.ao_panel.set_data(self.top.get("ohlc") or [])
         d = self.dash
         d.lb_chsym.setText(self.top.get("symbol", "-"))
         self.update()
@@ -1315,6 +1346,8 @@ class Chart(QWidget):
                                       (1.25 if dir0 > 0 else 1.0 / 1.25)))
         if self.zoom <= 1.0:
             self._reset_pan()
+        if self.ao_panel is not None:
+            self.ao_panel.update()
         self.update()
 
     def wheelEvent(self, e):
@@ -1634,6 +1667,79 @@ class Chart(QWidget):
             p.drawRoundedRect(QRectF(6, 6, pr, 16), 4, 4)
             p.setPen(QColor(GRN if up else RED)); p.setFont(mono(7))
             p.drawText(QPointF(14, 17), info)
+
+
+class AwesomePanel(QWidget):
+    """Histogram AO pada panel terpisah, sejajar dan terikat zoom chart."""
+    def __init__(self, chart):
+        super().__init__()
+        self.chart = chart
+        self.ohlc = []
+        self.values = []
+        self.setFixedHeight(92)
+        self.setToolTip("Awesome Oscillator: SMA 5(HL/2) − SMA 34(HL/2). "
+                        "Hijau naik, merah turun. Scroll untuk zoom chart.")
+
+    def set_data(self, ohlc):
+        self.ohlc = ohlc
+        self.values = _awesome_series(ohlc)
+        self.update()
+
+    def wheelEvent(self, event):
+        delta = event.angleDelta().y()
+        if delta:
+            self.chart._zoom_step(1 if delta > 0 else -1)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+    def paintEvent(self, _event):
+        p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
+        W,H=self.width(),self.height();PW=W-56
+        p.fillRect(self.rect(), QColor("#0a0a11"))
+        p.setPen(QPen(QColor("#303047"), 1));p.drawLine(QPointF(0,0),QPointF(W,0))
+        p.setFont(sans(8,True));p.setPen(QColor(GOLD))
+        p.drawText(QPointF(10,15),"AWESOME OSCILLATOR (5, 34)")
+        if len(self.values) < 34:
+            p.setFont(sans(7));p.setPen(QColor(DIM))
+            p.drawText(QPointF(10,38),"Menunggu data: %d / 34 candle" % len(self.values))
+            return
+        # Sama dengan Chart: 260 candle terakhir sesudah indikator dihitung.
+        n_full = min(260, len(self.ohlc))
+        vis, step, cw = _chart_x_geometry(n_full, self.chart.zoom, W)
+        start = len(self.ohlc) - min(n_full, vis)
+        visible = self.values[start:]
+        finite = [v for v in visible if v is not None and math.isfinite(v)]
+        if not finite:
+            p.setFont(sans(7));p.setPen(QColor(DIM))
+            p.drawText(QPointF(10,38),"Nilai AO belum tersedia di viewport")
+            return
+        latest = self.values[-1]
+        if latest is not None and math.isfinite(latest):
+            p.setFont(mono(7,True));p.setPen(QColor(TX))
+            p.drawText(QPointF(215,15),"%+.5f" % latest)
+        lo,hi=min(min(finite),0.0),max(max(finite),0.0)
+        if hi <= lo:
+            lo,hi=-1.0,1.0
+        pad=(hi-lo)*0.08;lo-=pad;hi+=pad
+        y0,y1=22.0,float(H-7)
+        def y(value):return y0 + (hi-value) * (y1-y0) / (hi-lo)
+        zero=y(0.0)
+        p.setPen(QPen(QColor("#51566b"),1));p.drawLine(QPointF(0,zero),QPointF(PW,zero))
+        p.setFont(mono(6));p.setPen(QColor(DIM))
+        p.drawText(QPointF(PW+5,zero+3),"0")
+        offset=(step-cw)/2.0
+        p.save();p.setClipRect(QRectF(0,y0,PW,y1-y0))
+        for i,value in enumerate(visible):
+            if value is None or not math.isfinite(value):
+                continue
+            absolute = start+i
+            prev = self.values[absolute-1] if absolute>0 else None
+            col = _ao_color(value, prev)
+            yy=y(value)
+            p.setPen(Qt.NoPen);p.setBrush(QColor(col))
+            p.drawRect(QRectF(4+i*step+offset, min(yy,zero), cw, max(1.0,abs(zero-yy))))
+        p.restore();p.end()
 
 
 def _top_icon(name):
@@ -2099,6 +2205,9 @@ class Dash(QWidget):
         pl.addWidget(bar)
         self.chart = Chart(self)
         pl.addWidget(self.chart, 1)
+        self.ao_chart = AwesomePanel(self.chart)
+        self.chart.ao_panel = self.ao_chart
+        pl.addWidget(self.ao_chart)
         left.addWidget(p, 1)
 
         # ---- 2. SCANNER ----
@@ -2316,6 +2425,13 @@ class Dash(QWidget):
         super().resizeEvent(e)
         if getattr(self, "scan", None):
             self.scan.setGeometry(self.rect())
+        if getattr(self, "ao_chart", None):
+            height = 68 if self.height() < 800 else 92
+            if self.ao_chart.height() != height:
+                self.ao_chart.setFixedHeight(height)
+            minimum = 150 if self.height() < 800 else (200 if self.height() < 900 else 280)
+            if self.chart.minimumHeight() != minimum:
+                self.chart.setMinimumHeight(minimum)
         self._resize_header()
 
     def _resize_header(self):
@@ -3111,6 +3227,7 @@ class Dash(QWidget):
             b0.setChecked(t0 == tf)
         self.chart.zoom = 1.0              # ganti TF = fit semua
         self.chart._reset_pan()
+        self.ao_chart.update()
         self._apply_cf(self.snap)          # refresh segera (snapshot ada)
 
     def _fetch_chart(self, sym, tf):
