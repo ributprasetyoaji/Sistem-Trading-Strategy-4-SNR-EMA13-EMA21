@@ -21,6 +21,15 @@ from cc_config import CCConfig, CC_VERSION            # noqa: E402
 S4_HISTORY_REPO = "ributprasetyoaji/Sistem-Trading-Strategy-4-SNR-EMA13-EMA21"
 
 
+def _session_states(now=None):
+    """Jam sesi indikatif UTC tetap; bukan kalender pasar/DST broker."""
+    t = time.gmtime(time.time() if now is None else now)
+    sess = {"SYDNEY": (21, 6), "TOKYO": (0, 9), "LONDON": (7, 16), "NEW YORK": (12, 21)}
+    return {k: {"open": bool((a <= t.tm_hour < z) if a <= z else
+                              (t.tm_hour >= a or t.tm_hour < z)),
+                "hour": "%02d:00" % t.tm_hour} for k, (a, z) in sess.items()}
+
+
 def _s4_cloud_allowed(hc):
     """Cloud S4 hanya boleh ke repo S4; config lama S3 ditolak."""
     return bool(hc.get("enabled", False)) and str(hc.get("repo") or "").lower() == S4_HISTORY_REPO.lower()
@@ -979,12 +988,17 @@ class CommandCenter:
         method ini dipanggil dari THREAD DASHBOARD (tetap hidup walau
         loop utama gantung) -> banner merah + alert TG anti-spam 10 mnt.
         Inilah pengganti 'seolah aktif padahal bengong'."""
-        hb_age = -1.0          # -1 = belum ada heartbeat (baru start)
+        now = time.time()
+        started = float(getattr(self, "started", 0.0) or 0.0)
+        hb_age = max(0.0, now - started) if started > 0 else -1.0
         try:
             with open(os.path.join("data", "cc_heartbeat.json")) as _f:
-                hb_age = time.time() - float(json.load(_f).get("ts")
-                                             or 0.0)
-        except Exception:
+                heartbeat = float(json.load(_f).get("ts") or 0.0)
+            # Heartbeat dari proses sebelumnya tidak membuktikan proses baru
+            # macet, tetapi umur sejak startup tetap dihitung sebagai batas.
+            if heartbeat > 0 and (not started or heartbeat >= started):
+                hb_age = max(0.0, now - heartbeat)
+        except (OSError, ValueError, TypeError):
             pass
         stale = hb_age > 45.0
         if hb_age > 600.0 and \
@@ -1185,12 +1199,7 @@ class CommandCenter:
                           "digits": top["digits"], "price": top["price"]}
 
         trade_on = False  # v4.53: tidak ada jalur trading saat template kosong
-        t = time.gmtime()
-        sess = {"SYDNEY": (21, 6), "TOKYO": (0, 9), "LONDON": (7, 16), "NEW YORK": (12, 21)}
-        sessions = {}
-        for k, (a, z) in sess.items():
-            op = (t.tm_hour >= a) if a <= z else (t.tm_hour >= a or t.tm_hour < z)
-            sessions[k] = {"open": bool(op), "hour": "%02d:00" % t.tm_hour}
+        sessions = _session_states()
         return {
             "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
             "ts_epoch": time.time(),

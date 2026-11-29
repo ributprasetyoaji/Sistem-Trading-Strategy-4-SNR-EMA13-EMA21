@@ -18,15 +18,15 @@ import urllib.parse
 import urllib.request
 
 try:
-    from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, Signal, QObject
+    from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, Signal, QObject, QSize
     from PySide6.QtGui import (QColor, QFont, QFontMetrics, QPainter, QPen,
                                QBrush, QLinearGradient, QRadialGradient,
-                               QPainterPath, QPolygonF)
+                               QPainterPath, QPolygonF, QPixmap, QIcon)
     from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QLabel,
                                    QVBoxLayout, QHBoxLayout, QGridLayout,
                                    QTableWidget, QTableWidgetItem, QTextEdit,
                                    QHeaderView, QPushButton, QLineEdit,
-                                   QInputDialog, QComboBox, QDialog,
+                                   QInputDialog, QComboBox, QDialog, QMenu, QWidgetAction,
                                    QGraphicsDropShadowEffect)
 except ImportError:  # pragma: no cover
     print("PySide6 belum terpasang. Jalankan: pip install PySide6-Essentials")
@@ -185,10 +185,13 @@ QPushButton#tabbtn { background: transparent; color: %s;
   font-size: 7pt; font-weight: bold; }
 QPushButton#tabbtn:checked { background-color: %s; color: #14140c;
   border: 1px solid %s; }
-QPushButton#settingsbtn { background: #211b13; color: #e8c574;
-  border: 1px solid #9a7736; border-radius: 9px; padding: 3px 10px;
-  font-size: 8pt; font-weight: bold; }
-QPushButton#settingsbtn:hover { background: #382b18; }
+QPushButton#topmenu { background: #46464d; color: #ffffff;
+  border: 1px solid #66666e; border-radius: 6px; padding: 3px 7px;
+  font-size: 7pt; font-weight: bold; }
+QPushButton#topmenu:hover { background: #595962; }
+QPushButton#topmenu::menu-indicator { image: none; width: 0px; }
+QMenu#headerpopup { background: #15151f; color: #f0f1fa;
+  border: 1px solid #68666a; border-radius: 6px; padding: 4px; }
 QPushButton#haltbtn { background-color: qlineargradient(y1:0,y2:1,
   stop:0 #3d0f1c, stop:1 #25060e); color: %s;
   border: 1px solid #6b2135; border-radius: 10px; padding: 2px 7px;
@@ -537,7 +540,7 @@ class HeroBar(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("panel")
-        self.setFixedHeight(86)
+        self.setFixedHeight(50)
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -674,8 +677,8 @@ class SessionCompact(QWidget):
             ln = (z - a) if z >= a else (z + 24 - a)
             cur = (self.dash.hr - a) if self.dash.hr >= a else \
                 (self.dash.hr + 24 - a)
-            f0 = cur / float(ln) if 0 <= cur < ln else 0.0
-            bx = 196
+            f0 = cur / float(ln) if op and 0 <= cur < ln else 0.0
+            bx = 240
             bw = w - bx - 10
             if bw > 20:
                 p.setPen(QPen(QColor("#20222f"), 1))
@@ -1518,6 +1521,39 @@ class Chart(QWidget):
             p.drawText(QPointF(14, 17), info)
 
 
+def _top_icon(name):
+    """Icon vector putih; tidak bergantung font/emoji Windows."""
+    pix = QPixmap(18, 18)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor("#ffffff"), 1.5))
+    p.setBrush(Qt.NoBrush)
+    if name == "session":
+        p.drawEllipse(QRectF(2, 2, 14, 14))
+        p.drawLine(QPointF(9, 4), QPointF(9, 9))
+        p.drawLine(QPointF(9, 9), QPointF(12, 11))
+    elif name == "modules":
+        for x, y in ((2,2),(10,2),(2,10),(10,10)):
+            p.drawRoundedRect(QRectF(x, y, 6, 6), 1, 1)
+    elif name == "system":
+        p.drawRoundedRect(QRectF(1.5, 2.5, 15, 10), 1, 1)
+        p.drawLine(QPointF(9, 12.5), QPointF(9, 15.5))
+        p.drawLine(QPointF(5, 16), QPointF(13, 16))
+    elif name == "developer":
+        p.drawEllipse(QRectF(5.5, 1.5, 6, 6))
+        p.drawArc(QRectF(2.5, 8, 12, 9), 0, 180 * 16)
+        p.drawRoundedRect(QRectF(8, 10.5, 8, 5.5), 0.5, 0.5)
+    elif name == "settings":
+        p.drawEllipse(QRectF(4, 4, 10, 10))
+        p.drawEllipse(QRectF(7, 7, 4, 4))
+        for x1,y1,x2,y2 in ((9,1,9,4),(9,14,9,17),(1,9,4,9),(14,9,17,9),
+                             (3,3,5,5),(13,13,15,15),(3,15,5,13),(13,5,15,3)):
+            p.drawLine(QPointF(x1,y1), QPointF(x2,y2))
+    p.end()
+    return QIcon(pix)
+
+
 # --------------------------------------------------------------- jendela ----
 class Dash(QWidget):
     def __init__(self, ports=None, shot=None):
@@ -1595,65 +1631,108 @@ class Dash(QWidget):
         return f, val
 
     def _build(self):
-        # Header dua baris perlu ruang tambahan agar chart tidak terpotong.
         self.resize(1306, 824)
         self.setMinimumSize(1024, 740)
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(2)
 
-        # ===== HERO =====
+        # Header kompak: informasi tinggal di popup, tidak ada baris kosong.
         hero = HeroBar()
-        hero_rows = QVBoxLayout(hero)
-        hero_rows.setContentsMargins(8, 4, 8, 4)
-        hero_rows.setSpacing(2)
-        hl = QHBoxLayout()
-        hl.setSpacing(6)
-        hero_rows.addLayout(hl)
-        chips = QHBoxLayout()
-        chips.setSpacing(5)
+        hl = QHBoxLayout(hero)
+        hl.setContentsMargins(8, 4, 8, 4)
+        hl.setSpacing(4)
         hl.addWidget(Crown())
         hl.addWidget(GoldText("RBT FX", 14))
-        title = QLabel(" TRADING ALGO SYSTEM ")
+        self.hero_title = QLabel(" TRADING ALGO SYSTEM ")
         f = sans(9, True)
         f.setLetterSpacing(QFont.AbsoluteSpacing, 0.6)
-        title.setFont(f)
-        title.setStyleSheet("color:%s;border:1px solid %s;border-radius:3px;"
-                            "padding:2px 7px;background:transparent;"
-                            % (GOLD, GOLD2))
-        hl.addWidget(title)
-        hl.addSpacing(6)
+        self.hero_title.setFont(f)
+        self.hero_title.setStyleSheet("color:%s;border:1px solid %s;border-radius:3px;"
+                                     "padding:2px 7px;background:transparent;" % (GOLD, GOLD2))
+        hl.addWidget(self.hero_title)
+        hl.addStretch(1)
+
+        def button(text, icon):
+            b = QPushButton(text)
+            b.setObjectName("topmenu")
+            b.setIcon(_top_icon(icon))
+            b.setIconSize(QSize(16, 16))
+            hl.addWidget(b)
+            return b
+
+        def popup(btn, widget):
+            menu = QMenu(btn)
+            menu.setObjectName("headerpopup")
+            action = QWidgetAction(menu)
+            action.setDefaultWidget(widget)
+            menu.addAction(action)
+            btn.setMenu(menu)
+            return menu
+
+        self.btn_session = button("SESION MARKET", "session")
+        self.sess_info = {}
+        self.sessw = SessionCompact(self)
+        self.sessw.setMinimumWidth(330)
+        self.sessw.setToolTip("Jam sesi indikatif UTC tetap; tidak memperhitungkan DST atau hari libur broker")
+        self.menu_session = popup(self.btn_session, self.sessw)
+
+        self.btn_modules = button("MODULS", "modules")
+        module_panel = QWidget()
+        module_panel.setMinimumWidth(250)
+        ml = QVBoxLayout(module_panel)
+        ml.setContentsMargins(8, 6, 8, 6)
+        ml.setSpacing(5)
+        self.lb_mods = {}
+        for nm in ("SCANNER", "STRATEGY", "RISK MANAGER", "TRADE ENGINE",
+                   "TRAILING SYSTEM", "NEWS FILTER"):
+            row = QHBoxLayout()
+            name = QLabel(nm)
+            name.setStyleSheet("color:#f0f1fa;font-size:8pt;background:transparent;")
+            value = QLabel("[--]")
+            value.setStyleSheet("color:#8a8fa8;font-size:8pt;background:transparent;")
+            row.addWidget(name); row.addStretch(1); row.addWidget(value)
+            ml.addLayout(row)
+            self.lb_mods[nm] = value
+        self.menu_modules = popup(self.btn_modules, module_panel)
+
+        self.btn_system = button("SISTEM TRADING", "system")
+        system_panel = QWidget()
+        system_panel.setMinimumWidth(270)
+        sl = QVBoxLayout(system_panel)
+        sl.setContentsMargins(5, 5, 5, 5)
+        sl.setSpacing(3)
         self.ch = {}
         for key in ("PYTHON ENGINE", "MTS", "AKUN", "RISK MANAGER",
                     "DAILY PROTECTION", "WEEKEND GUARD"):
             fc, val = self._chip(key)
-            chips.addWidget(fc)
+            sl.addWidget(fc)
             self.ch[key] = (fc, val)
-        # v3.57: panel DEVELOPER = gaya SAMA persis dgn chip sampingnya
-        # (judul abu kecil + nilai tebal 8pt, satu baris)
-        fdev, valdev = self._chip("DEVELOPER")
-        valdev.setText("RIBUT PRASETYOAJI - 0811 347 1112 - "
-                       "JOMBANG,JAWA TIMUR,IND")
-        chips.addWidget(fdev)
-        chips.addStretch(1)
-        hl.addStretch(1)
-        self.btn_settings = QPushButton("⚙ PENGATURAN")
-        self.btn_settings.setObjectName("settingsbtn")
+        self.menu_system = popup(self.btn_system, system_panel)
+
+        self.btn_developer = button("DEVELOPER", "developer")
+        dev_panel = QWidget()
+        dl = QVBoxLayout(dev_panel)
+        dl.setContentsMargins(10, 8, 10, 8)
+        for txt in ("RIBUT PRASETYOAJI", "0811 347 1112", "JOMBANG, JAWA TIMUR, IND"):
+            label = QLabel(txt)
+            label.setStyleSheet("color:#f0f1fa;font-size:9pt;background:transparent;")
+            dl.addWidget(label)
+        self.menu_developer = popup(self.btn_developer, dev_panel)
+
+        self.btn_settings = button("PENGATURAN", "settings")
         self.btn_settings.setToolTip("Pengaturan dan status Telegram S4")
         self.btn_settings.clicked.connect(self._open_settings)
-        hl.addWidget(self.btn_settings)
         self.btn_halt = QPushButton("⚡ ON")
         self.btn_halt.setObjectName("haltbtn")
         self.btn_halt.setProperty("hstate", "on")
         self.btn_halt.clicked.connect(self._halt)
         hl.addWidget(self.btn_halt)
         self._upd_armed = 0.0
-        self.lb_clock = QLabel("--:--:--")
-        self.lb_clock.setFont(mono(12, True))
-        self.lb_clock.setStyleSheet("color:%s;font-size:12pt;font-weight:"
-                                    "bold;background:transparent;" % GOLD)
+        self.lb_clock = QLabel("--:--:-- WIB")
+        self.lb_clock.setFont(mono(10, True))
+        self.lb_clock.setStyleSheet("color:%s;font-size:10pt;font-weight:bold;background:transparent;" % GOLD)
         hl.addWidget(self.lb_clock)
-        hero_rows.addLayout(chips)
         root.addWidget(hero)
 
         self.aurora = Aurora(self)
@@ -1999,55 +2078,8 @@ class Dash(QWidget):
         pl.addWidget(self.txt, 1)
         right.addWidget(p, 1)
 
-        # SESSIONS + MARKET (gabung kompak, mentok bawah)
-        p = Panel()
-        pl = QVBoxLayout(p)
-        pl.setContentsMargins(2, 0, 2, 5)
-        pl.setSpacing(1)
-        self._ptitle(pl, "SESSIONS \u00b7 MARKET", None)
-        self.sess_info = {}
-        self.sessw = SessionCompact(self)
-        pl.addWidget(self.sessw)
-        right.addWidget(p)
-
-        # MODULES
-        p = Panel()
-        pl = QVBoxLayout(p)
-        pl.setContentsMargins(2, 0, 2, 6)
-        pl.setSpacing(3)
-        self._ptitle(pl, "MODULES", None)
-        grid = QGridLayout()
-        grid.setContentsMargins(4, 0, 4, 4)
-        grid.setSpacing(3)
-        self.lb_mods = {}
-        mods = [("\u25c8", "SCANNER"), ("\u2316", "STRATEGY"),
-                ("\u25b2", "RISK MANAGER"), ("\u26a1", "TRADE ENGINE"),
-                ("\u25ce", "TRAILING SYSTEM"), ("\u270e", "NEWS FILTER")]
-        for i0, (ic, nm) in enumerate(mods):
-            f = QFrame()
-            f.setStyleSheet("QFrame{background:qlineargradient(y1:0,y2:1,"
-                            "stop:0 #15151f,stop:1 #0f0f17);"
-                            "border:1px solid #1e1e30;border-radius:6px;}")
-            v = QVBoxLayout(f)
-            v.setContentsMargins(4, 2, 2, 2)
-            v.setSpacing(0)
-            t = QLabel(ic + " " + nm)
-            fs = sans(6, True)
-            t.setFont(fs)
-            t.setStyleSheet("color:%s;font-size:6pt;font-weight:bold;"
-                            "background:transparent;" % TX)
-            lbv = QLabel("[off]")
-            lbv.setFont(mono(7, True))
-            lbv.setStyleSheet("color:%s;font-size:7pt;font-weight:bold;"
-                              "background:transparent;" % DIM2)
-            v.addWidget(t)
-            v.addWidget(lbv)
-            grid.addWidget(f, i0 // 3, i0 % 3)
-            self.lb_mods[nm] = lbv
-        for c0 in range(3):
-            grid.setColumnStretch(c0, 1)
-        pl.addLayout(grid)
-        right.addWidget(p)
+        # Session dan modul ditampilkan di menu header, bukan panel kanan.
+        # Execution log di atas memakai sisa tinggi kolom kanan.
 
         self.scan = Scanlines(self)
 
@@ -2055,6 +2087,10 @@ class Dash(QWidget):
         super().resizeEvent(e)
         if getattr(self, "scan", None):
             self.scan.setGeometry(self.rect())
+        # Pada layar sempit, sembunyikan judul dekoratif agar semua menu,
+        # tombol sistem, dan jam tetap terlihat tanpa terpotong.
+        if getattr(self, "hero_title", None):
+            self.hero_title.setVisible(self.width() >= 1210)
 
     # ---- interaksi ----
     def _set_tab(self, n):
@@ -2439,6 +2475,13 @@ class Dash(QWidget):
         self.btn_halt.setEnabled(False)
         self.btn_halt.setText("OFFLINE")
         self.btn_halt.setToolTip("Status sistem tidak diketahui: engine offline")
+        for _key, (_frame, value) in self.ch.items():
+            value.setText("OFFLINE / TIDAK DIKETAHUI")
+            value.setStyleSheet("color:%s;background:transparent;" % RED)
+        for value in self.lb_mods.values():
+            value.setText("[--]")
+        self.sess_info = {k: (None, "OFFLINE") for k in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK")}
+        self.sessw.update()
 
     def _chart_offline_notice(self, message):
         top = dict(getattr(self.chart, "top", {}) or {})
@@ -2484,9 +2527,9 @@ class Dash(QWidget):
 
         chipstyle = ("color:%s;font-size:9pt;font-weight:bold;"
                      "background:transparent;font-family:%s;")
-        if beku:
+        if beku or s.get("engine_stale"):
             self.ch["PYTHON ENGINE"][1].setText(
-                "\u25cf OFFLINE (DATA BEKU %s)" % (_st[11:16] or "--:--"))
+                "\u25cf LOOP BEKU — PERIKSA ENGINE")
             self.ch["PYTHON ENGINE"][1].setStyleSheet(
                 chipstyle % (RED, MONO))
         else:
@@ -2504,7 +2547,10 @@ class Dash(QWidget):
             s.get("terminal", "MT5"))   # v3.87 (user): tanpa nama server
         self.ch["AKUN"][1].setText("%s #%s" % (mode, acc.get("login", "-")))
         self.ch["AKUN"][1].setStyleSheet(chipstyle % (TX, MONO))
-        if rsk.get("halted"):
+        if s.get("strategy_empty"):
+            self.ch["RISK MANAGER"][1].setText("\u25cf OFF — STRATEGI KOSONG")
+            self.ch["RISK MANAGER"][1].setStyleSheet(chipstyle % (AMBER, MONO))
+        elif rsk.get("halted"):
             self.ch["RISK MANAGER"][1].setText("\u25cf HALTED")
             self.ch["RISK MANAGER"][1].setStyleSheet(chipstyle % (RED, MONO))
         elif rsk.get("pause_until", 0) > 0:
@@ -2513,12 +2559,17 @@ class Dash(QWidget):
         else:
             self.ch["RISK MANAGER"][1].setText("\u25cf ACTIVE")
             self.ch["RISK MANAGER"][1].setStyleSheet(chipstyle % (GRN, MONO))
-        self.ch["DAILY PROTECTION"][1].setText(
-            "\u25cf LOSS LIMIT" if rsk.get("halted") else "\u25cf ACTIVE")
-        self.ch["DAILY PROTECTION"][1].setStyleSheet(
-            chipstyle % (RED if rsk.get("halted") else GRN, MONO))
-        self.ch["WEEKEND GUARD"][1].setText("\u25cf ACTIVE")
-        self.ch["WEEKEND GUARD"][1].setStyleSheet(chipstyle % (GRN, MONO))
+        if s.get("strategy_empty"):
+            self.ch["DAILY PROTECTION"][1].setText("\u25cf OFF — LIMIT DINONAKTIFKAN")
+            self.ch["DAILY PROTECTION"][1].setStyleSheet(chipstyle % (AMBER, MONO))
+            self.ch["WEEKEND GUARD"][1].setText("\u25cf OFF — ENTRY NONAKTIF")
+            self.ch["WEEKEND GUARD"][1].setStyleSheet(chipstyle % (AMBER, MONO))
+        else:
+            self.ch["DAILY PROTECTION"][1].setText(
+                "\u25cf LOSS LIMIT" if rsk.get("halted") else "\u25cf STATUS TIDAK DIKETAHUI")
+            self.ch["DAILY PROTECTION"][1].setStyleSheet(chipstyle % (RED if rsk.get("halted") else AMBER, MONO))
+            self.ch["WEEKEND GUARD"][1].setText("\u25cf STATUS TIDAK DIKETAHUI")
+            self.ch["WEEKEND GUARD"][1].setStyleSheet(chipstyle % (AMBER, MONO))
 
         # tape
         self.tape_segs = []
@@ -2706,15 +2757,19 @@ class Dash(QWidget):
 
         # sessions
         try:
-            ts = s.get("ts", "")
-            hh, mm = int(ts[11:13]), int(ts[14:16])
-        except (ValueError, IndexError):
-            hh, mm = time.gmtime().tm_hour, time.gmtime().tm_min
-        self.hr = hh + mm / 60.0
+            epoch = float(s.get("ts_epoch") or time.time())
+            utc = time.gmtime(epoch)
+            wib = time.gmtime(epoch + 7 * 3600)
+        except (ValueError, TypeError, OverflowError, OSError):
+            epoch = time.time()
+            utc = time.gmtime(epoch)
+            wib = time.gmtime(epoch + 7 * 3600)
+        self.hr = utc.tm_hour + utc.tm_min / 60.0  # sesi dihitung dalam UTC
+        hh, mm = wib.tm_hour, wib.tm_min
         for k in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK"):
             v = (s.get("sessions") or {}).get(k) or {}
             op = bool(v.get("open", False))
-            self.sess_info[k] = (op, "%02d:%02d %s" % (
+            self.sess_info[k] = (op, "%02d:%02d WIB %s" % (
                 hh, mm, "(Open)" if op else "(Closed)"))
         self.sessw.update()
 
@@ -2725,10 +2780,12 @@ class Dash(QWidget):
                   "TRAILING SYSTEM": "trailing", "NEWS FILTER": "news"}
         for nm, lbv in self.lb_mods.items():
             on = bool(mods.get(keymap.get(nm, nm.lower()), False))
-            lbv.setText("[ON]" if on else "[OFF]")
+            lbv.setText("[BEKU]" if s.get("engine_stale") and on else
+                        ("[ON]" if on else "[OFF]"))
             lbv.setStyleSheet("color:%s;font-size:7pt;font-weight:bold;"
                               "background:transparent;"
-                              % (GRN if on else "#4a4f6a"))
+                              % (RED if s.get("engine_stale") and on else
+                                 (GRN if on else "#4a4f6a")))
 
         # account + info
         up = int(s.get("uptime_min", 0) or 0)
@@ -2739,8 +2796,10 @@ class Dash(QWidget):
                 upt, s.get("ping_ms", "-"), s.get("loop_ms", "-"),
                 len(rows), s.get("version", "-")))
 
-        # statusline
-        if rsk.get("manual_halt"):
+        # statusline: HTTP dapat hidup meskipun loop engine telah berhenti.
+        if s.get("engine_stale"):
+            msg, c0 = "ENGINE BEKU — PERIKSA KONEKSI / RESTART S4", RED
+        elif rsk.get("manual_halt"):
             msg, c0 = (("SISTEM OFF — STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF", AMBER)
                        if s.get("strategy_empty") else
                        ("MANUAL HALT — NO NEW ORDERS", RED))

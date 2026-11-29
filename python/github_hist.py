@@ -22,8 +22,8 @@ import time
 import urllib.request
 
 DEFAULTS = {
-    "enabled": True,
-    "repo": "ributprasetyoaji/Sistem-Trading-Strategy-3",
+    "enabled": False,
+    "repo": "ributprasetyoaji/Sistem-Trading-Strategy-4-SNR-EMA13-EMA21",
     "branch": "main",
     "dir": "data_hist",                # folder di repo
     "upload_min_new_bars": 1000,       # ~10 hari M15 -- jaga repo ramping

@@ -27,11 +27,11 @@ def test_resolve_token_baca_token_txt():
     import tempfile
     d = tempfile.mkdtemp()
     with open(os.path.join(d, "TOKEN.txt"), "w") as f:
-        f.write("ghp_faketoken1234567890abcdefghijklmnop")
+        f.write("TOKEN_UJI_BUKAN_KREDENSIAL")
     old = os.environ.get("RBT_GH_TOKEN")
     os.environ.pop("RBT_GH_TOKEN", None)
     try:
-        assert SU.resolve_token(d) == "ghp_faketoken1234567890abcdefghijklmnop"
+        assert SU.resolve_token(d) == "TOKEN_UJI_BUKAN_KREDENSIAL"
     finally:
         if old:
             os.environ["RBT_GH_TOKEN"] = old

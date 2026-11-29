@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 
-CC_VERSION = "4.58"
+CC_VERSION = "4.59"
 
 DEFAULTS = {
     # ---- HISTORY CLOUD (v3.88, permintaan user): backup/restore cache
@@ -56,7 +56,7 @@ DEFAULTS = {
                                       #   tiap N menit (0=off);
                                       #   ada versi baru -> engine
                                       #   restart OTOMATIS tanpa klik
-    "dashboard_port": 8082,          # S2: port TERPISAH dari Strategy 1 (8080); buka http://localhost:8081 di browser VPS
+    "dashboard_port": 8082,          # S4: port lokal terpisah dari strategi lain
     "dashboard_password": "",        # v3.19: SANDI login dashboard. ISI ini
                                       #   (mis. "KunciKuat123") kalau dashboard
                                       #   dibuka ke internet/HP; kosong = tanpa
