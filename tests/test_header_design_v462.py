@@ -13,7 +13,7 @@ def app():return QApplication.instance() or QApplication([])
 
 
 @pytest.mark.parametrize('width',[1024,1030,1060,1100,1199,1200,1210,1306,1566,1916])
-@pytest.mark.parametrize('state',['⚡ ON','⏸ OFF','OFFLINE'])
+@pytest.mark.parametrize('state',['ON','OFF','OFFLINE'])
 def test_header_adaptif_tidak_terpotong(width,state,monkeypatch):
     a=app();a.setStyleSheet(Q.QSS);monkeypatch.setattr(Q.Dash,'_poll_loop',lambda s:None)
     d=Q.Dash();d.resize(width,740);d.show();d.btn_halt.setText(state);a.processEvents()

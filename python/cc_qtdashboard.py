@@ -195,12 +195,15 @@ QMenu#headerpopup { background: #11131c; color: #f0f1fa;
 QFrame#popuprow { background: #171923; border: 1px solid #292b39;
   border-radius: 5px; }
 QPushButton#haltbtn { background-color: qlineargradient(y1:0,y2:1,
-  stop:0 #3d0f1c, stop:1 #25060e); color: %s;
-  border: 1px solid #6b2135; border-radius: 10px; padding: 2px 7px;
+  stop:0 #40141e, stop:1 #220b11); color: %s;
+  border: 2px solid #d24e61; border-radius: 11px; padding: 2px 6px;
   font-size: 9pt; font-weight: bold; }
 QPushButton#haltbtn[hstate="on"] { background-color: qlineargradient(y1:0,y2:1,
-  stop:0 #0f3320, stop:1 #071b10); color: #2ee6a8;
-  border: 1px solid #1d6b3f; }
+  stop:0 #11512f, stop:1 #072619); color: #a9ffcf;
+  border: 2px solid #39e695; }
+QPushButton#haltbtn[hstate="offline"] { background: #242632; color: #c4c6d2;
+  border: 2px solid #666b7c; }
+QPushButton#haltbtn:disabled { color: #a8adba; }
 QLineEdit { background-color: %s; color: %s; border: 1px solid %s;
   border-radius: 6px; font-size: 8pt; padding: 2px 6px; font-family: %s; }
 QScrollBar:vertical { background: transparent; width: 6px; }
@@ -1726,6 +1729,18 @@ class Chart(QWidget):
             p.restore()
 
 
+def _power_icon(color):
+    """Simbol power vektor tanpa ketergantungan emoji/font platform."""
+    pix=QPixmap(16,16);pix.fill(Qt.transparent)
+    p=QPainter(pix);p.setRenderHint(QPainter.Antialiasing)
+    pen=QPen(QColor(color),1.8);pen.setCapStyle(Qt.RoundCap)
+    p.setPen(pen);p.setBrush(Qt.NoBrush)
+    p.drawArc(QRectF(2.5,3.5,11,11),45*16,-270*16)
+    p.drawLine(QPointF(8,1.5),QPointF(8,8))
+    p.end()
+    return QIcon(pix)
+
+
 def _top_icon(name):
     """Icon vector putih; tidak bergantung font/emoji Windows."""
     pix = QPixmap(18, 18)
@@ -2043,9 +2058,13 @@ class Dash(QWidget):
         self.btn_settings = button("PENGATURAN", "settings")
         self.btn_settings.setToolTip("Pengaturan dan status Telegram S4")
         self.btn_settings.clicked.connect(self._open_settings)
-        self.btn_halt = QPushButton("⚡ ON")
+        # Belum ada status terverifikasi saat dashboard baru dibuka.
+        self.btn_halt = QPushButton("OFFLINE")
         self.btn_halt.setObjectName("haltbtn")
-        self.btn_halt.setProperty("hstate", "on")
+        self.btn_halt.setProperty("hstate", "offline")
+        self.btn_halt.setIcon(QIcon())
+        self.btn_halt.setIconSize(QSize(14,14))
+        self.btn_halt.setEnabled(False)
         self.btn_halt.clicked.connect(self._halt)
         hl.addWidget(self.btn_halt)
         self._upd_armed = 0.0
@@ -2804,10 +2823,19 @@ class Dash(QWidget):
                 "color:%s;font-size:10pt;font-weight:bold;background:"
                 "transparent;" % RED)
 
+    def _set_halt_appearance(self, state):
+        if self.btn_halt.property("hstate") == state:
+            return
+        colors = {"on":"#a9ffcf", "off":"#ff9dac", "offline":"#a8adba"}
+        self.btn_halt.setProperty("hstate", state)
+        self.btn_halt.setIcon(QIcon() if state == "offline" else _power_icon(colors[state]))
+        style=self.btn_halt.style();style.unpolish(self.btn_halt);style.polish(self.btn_halt)
+
     def _main_switch_offline(self):
         self._ui_engine_ok = False
         self.btn_halt.setEnabled(False)
         self.btn_halt.setText("OFFLINE")
+        self._set_halt_appearance("offline")
         self.btn_halt.setToolTip("Status sistem tidak diketahui: engine offline")
         for _key, (_frame, value) in self.ch.items():
             value.setText("OFFLINE / TIDAK DIKETAHUI")
@@ -3163,19 +3191,14 @@ class Dash(QWidget):
         halted = bool(rsk.get("manual_halt"))
         self.btn_halt.setEnabled(not self._halt_pending and bool(self.active_port)
                                  and self._ui_engine_ok)
-        self.btn_halt.setText("⏸ OFF" if halted else "⚡ ON")
+        self.btn_halt.setText("OFF" if halted else "ON")
         self.btn_halt.setToolTip(
             ("Sistem %s. Strategi kosong: entry dan exit otomatis tetap OFF."
              % ("OFF" if halted else "ON")) if empty else
             ("TRADING BERHENTI (MANUAL HALT) — klik untuk ON lagi"
              if halted else
              "TRADING AKTIF — klik untuk HALT (hentikan order baru)"))
-        if halted != getattr(self, "_halt_state", None):
-            self._halt_state = halted
-            self.btn_halt.setProperty("hstate", "off" if halted else "on")
-            _st = self.btn_halt.style()
-            _st.unpolish(self.btn_halt)
-            _st.polish(self.btn_halt)
+        self._set_halt_appearance("off" if halted else "on")
         if not self._ui_engine_ok:
             self._main_switch_offline()
         # v3.96: versi di judul window (bukti update terlihat)
