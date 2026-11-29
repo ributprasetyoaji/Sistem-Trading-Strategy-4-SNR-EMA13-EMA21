@@ -18,6 +18,8 @@ def _journal_view(journal, account, positions):
         if journal.identity[:2] != (account['server'],account['login']):
             raise ValueError('AKUN_JOURNAL_TIDAK_COCOK')
         con=journal._connect()
+        if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING'").fetchone()[0]:
+            raise ValueError('MANAJEMEN_BELUM_TERREKONSILIASI')
         rows=con.execute('SELECT signal,symbol,state,ticket FROM intents').fetchall()
         observed={p['ticket']:(p['symbol'].upper(),p['magic']) for p in positions}
         known=set();owned=[];used=set()

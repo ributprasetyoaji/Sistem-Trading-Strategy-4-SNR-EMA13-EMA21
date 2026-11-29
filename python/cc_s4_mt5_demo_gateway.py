@@ -1,6 +1,8 @@
 """Experimental MT5 DEMO order gateway; NOT connected to dashboard/engine.
 
-Default is disabled. The caller must explicitly opt in; this is development
+Default is disabled, with a hardcoded management interlock. Even opting in
+does not enable sending until missing protective management is implemented.
+The caller must explicitly opt in; this is development
 code, not a release. Order result and SL verification are conservative, but
 MT5 calls are not atomic with terminal account switching, and no automatic
 trailing/news close or recovery from unknown execution is implemented here.
@@ -16,6 +18,10 @@ from cc_s4_mt5_order_dryrun import inspect_order_demo
 from cc_s4_schedule_guard import prepare_schedule,inspect_guards
 from cc_s4_money import initial_stop_budget
 
+# Hard safety interlock: broker-side news close/trailing/reconciliation are not
+# implemented and validated. Never expose as config or UI switch.
+MT5_DEMO_MANAGEMENT_VERIFIED = False
+
 
 class ExperimentalDemoGateway:
     def __init__(self, mt5, *, enabled=False):
@@ -28,6 +34,8 @@ class ExperimentalDemoGateway:
         out={'ok':False,'allow_live':False,'demo_only':True,'order_attempted':False,
              'reason':'DEMO_GATEWAY_NONAKTIF'}
         if not self._enabled:return out
+        if MT5_DEMO_MANAGEMENT_VERIFIED is not True:
+            out['reason']='MANAJEMEN_MT5_BELUM_SIAP';return out
         try:
             with self._lock:
                 mt5=self._mt5

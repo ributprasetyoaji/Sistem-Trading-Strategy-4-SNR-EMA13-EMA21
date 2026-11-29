@@ -107,3 +107,30 @@ def test_two_fake_threads_do_not_duplicate_signal(tmp_path):
     for t in workers:t.start()
     for t in workers:t.join()
     assert sum(len(r['opened_fake']) for r in results)==1 and b.send_count==1
+
+
+def test_fake_modify_timeout_after_effect_blocks_new_entries_after_restart(tmp_path):
+    b,a=setup(tmp_path);a['pairs']=a['pairs'][:1]
+    ticket=execute_fake_cycle(b,**a)['opened_fake'][0]['ticket']
+    p=next(x for x in b._positions if x.ticket==ticket);p.profit=15
+    b.tick.bid=1980.;b.tick.ask=1980.2;a['pairs'][0]['enabled']=False;a['now']+=1;b.tick.time=a['now']
+    original=b._modify_fake
+    def timeout(ticket,sl):original(ticket,sl);return False
+    b._modify_fake=timeout
+    r=execute_fake_cycle(b,**a);assert r['error']=='TRAIL_FAKE_GAGAL' and b.send_count==1
+    a['journal']=DemoJournal(tmp_path/'journal.sqlite','Fake-Demo','123',8455001)
+    b._modify_fake=original;r=execute_fake_cycle(b,**a)
+    assert r['error']=='MANAJEMEN_BELUM_TERREKONSILIASI' and b.send_count==1
+
+
+def test_fake_close_timeout_after_effect_does_not_retry_other_order(tmp_path):
+    b,a=setup(tmp_path);a['pairs']=a['pairs'][:1]
+    ticket=execute_fake_cycle(b,**a)['opened_fake'][0]['ticket']
+    event=datetime.fromtimestamp(NOW+1800,WIB)
+    a['schedule_snapshot']['data']['news']['events']=[{'date':event.strftime('%Y-%m-%d'),'time':event.strftime('%H:%M'),'currency':'USD','title':'FIKTIF'}]
+    original=b._close_fake
+    def timeout(ticket):original(ticket);return False
+    b._close_fake=timeout
+    r=execute_fake_cycle(b,**a);assert r['error']=='CLOSE_FAKE_GAGAL' and not b.positions_get()
+    b._close_fake=original;r=execute_fake_cycle(b,**a)
+    assert r['error']=='POSISI_FAKE_BELUM_TERREKONSILIASI' and b.send_count==1

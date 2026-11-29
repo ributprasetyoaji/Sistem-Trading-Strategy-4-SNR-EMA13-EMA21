@@ -69,3 +69,59 @@ def test_corrupt_db_or_invalid_identity_fails_closed(tmp_path):
     assert not j.reserve('s','XAUUSD',[])['ok']
     with pytest.raises(ValueError):DemoJournal(tmp_path/'x','Demo','123',True)
     with pytest.raises(FileExistsError):make(tmp_path)
+
+
+def test_pending_management_blocks_entries_across_restart(tmp_path):
+    j=make(tmp_path);pos=open_fake(j,'s','XAUUSD',1,[])
+    op=j.begin_management('s',1,'TRAIL',pos,side='BUY',old_sl='100',target_sl='101')
+    assert op['ok']
+    j=DemoJournal(tmp_path/'journal.sqlite','DemoServer','12345',8455001)
+    assert j.reserve('next','EURUSD',pos)['reason']=='MANAJEMEN_BELUM_TERREKONSILIASI'
+    bad=[dict(pos[0],sl='100')]
+    assert not j.confirm_management_fake(op['action_id'],bad)['ok']
+    assert not j.reserve('next','EURUSD',pos)['ok']
+    assert j.confirm_management_fake(op['action_id'],[dict(pos[0],sl='101')])['ok']
+    assert j.reserve('next','EURUSD',pos)['ok']
+
+
+def test_close_requires_ownership_and_absent_position_in_complete_snapshot(tmp_path):
+    j=make(tmp_path);pos=open_fake(j,'s','XAUUSD',1,[])
+    assert not j.begin_management('s',1,'CLOSE',[p(1,'XAUUSD',0)])['ok']
+    op=j.begin_management('s',1,'CLOSE',pos);assert op['ok']
+    assert not j.confirm_management_fake(op['action_id'],pos)['ok']
+    assert not j.confirm_management_fake(op['action_id'],None)['ok']
+    assert j.confirm_management_fake(op['action_id'],[])['ok']
+    assert j.reserve('s','XAUUSD',[])['reason']=='SINYAL_SUDAH_DIGUNAKAN'
+    assert j.reserve('new','XAUUSD',[])['ok']
+
+
+@pytest.mark.parametrize('side,old,new',[('BUY','100','99'),('BUY','100','100'),('SELL','100','101'),('SELL','100','100'),('SELL','100','nan')])
+def test_trailing_never_widens(side,old,new,tmp_path):
+    j=make(tmp_path);pos=open_fake(j,'s','XAUUSD',1,[])
+    assert not j.begin_management('s',1,'TRAIL',pos,side=side,old_sl=old,target_sl=new)['ok']
+    assert j.reserve('next','EURUSD',pos)['ok']
+
+
+def test_legacy_or_missing_action_table_fails_closed_without_overwriting(tmp_path):
+    import sqlite3
+    j=make(tmp_path)
+    with sqlite3.connect(tmp_path/'journal.sqlite') as con:con.execute('DROP TABLE actions')
+    assert not j.reserve('s','XAUUSD',[])['ok']
+    with sqlite3.connect(tmp_path/'journal.sqlite') as con:
+        assert con.execute('SELECT COUNT(*) FROM intents').fetchone()[0]==0
+
+
+def test_management_does_not_overlap_unresolved_entry(tmp_path):
+    j=make(tmp_path);pos=open_fake(j,'s','XAUUSD',1,[])
+    assert j.reserve('pending','EURUSD',pos)['ok']
+    assert j.begin_management('s',1,'CLOSE',pos)['reason']=='ORDER_BELUM_TERREKONSILIASI'
+    assert j.mark_attempted('pending')['ok']
+    assert j.begin_management('s',1,'CLOSE',pos)['reason']=='ORDER_BELUM_TERREKONSILIASI'
+
+
+def test_old_schema_is_not_automatically_recreated_or_migrated(tmp_path):
+    import sqlite3
+    j=make(tmp_path);path=tmp_path/'journal.sqlite'
+    with sqlite3.connect(path) as con:con.execute('UPDATE meta SET version=1')
+    assert not j.reserve('s','XAUUSD',[])['ok']
+    with sqlite3.connect(path) as con:assert con.execute('SELECT version FROM meta').fetchone()==(1,)

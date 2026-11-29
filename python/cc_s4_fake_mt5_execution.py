@@ -82,11 +82,13 @@ def _manage_fake(mt5,now,pairs,schedule_snapshot,journal,out):
         prepared=prepare_schedule(schedule_snapshot,p.symbol,cfg.get('currencies'),news_coverage_confirmed=True)
         guard=inspect_guards(prepared,now)
         if guard['close_s4_affected']:
+            action=journal.begin_management(signal,ticket,'CLOSE',snap['positions'])
+            if not action['ok']:raise ValueError(action['reason'])
             if not mt5._close_fake(ticket):raise ValueError('CLOSE_FAKE_GAGAL')
             after=read_demo_snapshot(mt5)
-            if not after['ok'] or not journal.confirm_closed_fake(signal,after['positions'])['ok']:
+            if not after['ok'] or not journal.confirm_management_fake(action['action_id'],after['positions'])['ok']:
                 raise ValueError('CLOSE_FAKE_BELUM_TERREKONSILIASI')
-            out['closed_news_fake'].append(ticket)
+            out['closed_news_fake'].append(ticket);snap=after
             continue
         si=mt5.symbol_info(p.symbol);tick=mt5.symbol_info_tick(p.symbol)
         plan=trailing_sl_plan(currency=snap['account']['currency'],side='BUY' if p.type==mt5.ORDER_TYPE_BUY else 'SELL',
@@ -95,8 +97,16 @@ def _manage_fake(mt5,now,pairs,schedule_snapshot,journal,out):
             point=si.point,stops_points=si.trade_stops_level,freeze_points=si.trade_freeze_level,
             cost_estimate=cfg.get('cost_estimate'),entry=p.price_open,existing_sl=p.sl,floating_profit=p.profit)
         if plan['ok'] and plan['modify']:
+            side='BUY' if p.type==mt5.ORDER_TYPE_BUY else 'SELL'
+            action=journal.begin_management(signal,ticket,'TRAIL',snap['positions'],side=side,old_sl=p.sl,target_sl=plan['sl'])
+            if not action['ok']:raise ValueError(action['reason'])
             if not mt5._modify_fake(ticket,plan['sl']):raise ValueError('TRAIL_FAKE_GAGAL')
-            out['trailed_fake'].append(ticket)
+            after=read_demo_snapshot(mt5)
+            if not after['ok']:raise ValueError('TRAIL_FAKE_BELUM_TERREKONSILIASI')
+            full=[{'ticket':x.ticket,'symbol':x.symbol,'magic':x.magic,'sl':x.sl} for x in mt5.positions_get()]
+            if not journal.confirm_management_fake(action['action_id'],full)['ok']:
+                raise ValueError('TRAIL_FAKE_BELUM_TERREKONSILIASI')
+            out['trailed_fake'].append(ticket);snap=after
 
 
 def execute_fake_cycle(mt5, *, now, pairs, schedule_snapshot, lot_snapshot, ledger, journal):

@@ -9,7 +9,10 @@ from test_s4_candidate_preparation import NOW
 import cc_s4_mt5_demo_gateway as G
 
 @pytest.fixture(autouse=True)
-def clock(monkeypatch):monkeypatch.setattr(G.time,'time',lambda:NOW)
+def clock(monkeypatch):
+    monkeypatch.setattr(G.time,'time',lambda:NOW)
+    # Only synthetic tests bypass the hard interlock, never production config.
+    monkeypatch.setattr(G,'MT5_DEMO_MANAGEMENT_VERIFIED',True)
 from cc_s4_demo_order_journal import DemoJournal
 
 class Stub(Market):
@@ -91,3 +94,10 @@ def test_real_mode_switch_after_reservation_stops_before_send(tmp_path):
     m.account_info=switch
     r=ExperimentalDemoGateway(m,enabled=True).submit(**a)
     assert not r['ok'] and m.sent==0
+
+
+def test_hard_interlock_blocks_even_when_opted_in(tmp_path,monkeypatch):
+    m,a=inputs(tmp_path);monkeypatch.setattr(G,'MT5_DEMO_MANAGEMENT_VERIFIED',False)
+    r=ExperimentalDemoGateway(m,enabled=True).submit(**a)
+    assert not r['ok'] and not r['order_attempted'] and m.sent==0
+    assert r['reason']=='MANAJEMEN_MT5_BELUM_SIAP'

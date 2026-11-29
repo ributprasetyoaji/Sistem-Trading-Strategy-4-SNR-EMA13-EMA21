@@ -8,9 +8,10 @@ and reconciliation of uncertain orders; those requirements are not solved here.
 import os
 import re
 import sqlite3
+from decimal import Decimal, InvalidOperation
 
 SYMBOL = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
-SCHEMA = 1
+SCHEMA = 2
 
 
 def _account(server, login, magic):
@@ -65,6 +66,7 @@ class DemoJournal:
             con.execute('CREATE TABLE meta (version INTEGER NOT NULL, server TEXT NOT NULL, login TEXT NOT NULL, magic INTEGER NOT NULL)')
             con.execute('INSERT INTO meta VALUES (?,?,?,?)', (SCHEMA, *journal.identity))
             con.execute("CREATE TABLE intents (signal TEXT PRIMARY KEY, symbol TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','ATTEMPTED','OPEN','CLOSED','REJECTED')), ticket INTEGER UNIQUE)")
+            con.execute("CREATE TABLE actions (id INTEGER PRIMARY KEY AUTOINCREMENT, signal TEXT NOT NULL, ticket INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('CLOSE','TRAIL')), state TEXT NOT NULL CHECK(state IN ('PENDING','DONE')), target_sl TEXT)")
             con.commit()
         except Exception:
             con.rollback(); raise
@@ -100,6 +102,8 @@ class DemoJournal:
                 raise ValueError('SINYAL_INVALID')
             sym = _symbol(symbol); snap, symbols = _snapshot(positions)
             con = self._connect()
+            if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING'").fetchone()[0]:
+                raise ValueError('MANAJEMEN_BELUM_TERREKONSILIASI')
             rows = con.execute('SELECT signal,symbol,state,ticket FROM intents').fetchall()
             allowed_states = {'RESERVED','ATTEMPTED','OPEN','CLOSED','REJECTED'}
             for sig, old_sym, state, ticket in rows:
@@ -135,6 +139,7 @@ class DemoJournal:
         con = None
         try:
             con=self._connect()
+            if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING'").fetchone()[0]:raise ValueError('MANAJEMEN_BELUM_TERREKONSILIASI')
             cur=con.execute("UPDATE intents SET state='ATTEMPTED' WHERE signal=? AND state='RESERVED'", (signal,))
             if cur.rowcount != 1:raise ValueError('STATUS_SINYAL_INVALID')
             con.commit();return self._result(True,'ATTEMPTED_PERLU_REKONSILIASI')
@@ -184,6 +189,73 @@ class DemoJournal:
             con.execute("UPDATE intents SET state='CLOSED' WHERE signal=?",(signal,))
             con.commit();return self._result(True,'CLOSED_FAKE_SAJA')
         except (ValueError,TypeError,sqlite3.Error,OSError,OverflowError) as e:
+            if con:con.rollback()
+            return self._result(False,str(e) if isinstance(e,ValueError) else 'JOURNAL_INVALID')
+        finally:
+            if con:con.close()
+
+
+    def begin_management(self, signal, ticket, kind, positions, *, side=None, old_sl=None, target_sl=None):
+        """Record an unresolved management action before an operation.
+
+        Prepared actions block subsequent entries across restart. External
+        broker data and ownership must be independently checked by caller.
+        """
+        con=None
+        try:
+            snap,_=_snapshot(positions)
+            if kind not in ('CLOSE','TRAIL') or type(ticket) is not int or ticket<=0:
+                raise ValueError('AKSI_INVALID')
+            target=None
+            if kind=='TRAIL':
+                if side not in ('BUY','SELL') or isinstance(old_sl,bool) or isinstance(target_sl,bool):raise ValueError('TRAIL_INVALID')
+                old=Decimal(str(old_sl));new=Decimal(str(target_sl))
+                if not old.is_finite() or not new.is_finite() or old<=0 or new<=0 or (side=='BUY' and new<=old) or (side=='SELL' and new>=old):
+                    raise ValueError('TRAIL_MEMPERLEBAR_ATAU_INVALID')
+                target=str(new)
+            con=self._connect()
+            if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING'").fetchone()[0]:raise ValueError('MANAJEMEN_BELUM_TERREKONSILIASI')
+            if con.execute("SELECT COUNT(*) FROM intents WHERE state IN ('RESERVED','ATTEMPTED')").fetchone()[0]:raise ValueError('ORDER_BELUM_TERREKONSILIASI')
+            row=con.execute('SELECT symbol,state,ticket FROM intents WHERE signal=?',(signal,)).fetchone()
+            if row is None or row[1]!='OPEN' or row[2]!=ticket or snap.get(ticket)!=(row[0],self.identity[2]):
+                raise ValueError('KEPEMILIKAN_BELUM_TERVERIFIKASI')
+            cur=con.execute("INSERT INTO actions(signal,ticket,kind,state,target_sl) VALUES(?,?,?,'PENDING',?)",(signal,ticket,kind,target))
+            operation_id=cur.lastrowid;con.commit()
+            return {**self._result(True,'AKSI_DICATAT_BUKAN_PERINTAH'),'action_id':operation_id}
+        except (ValueError,TypeError,sqlite3.Error,OSError,InvalidOperation,OverflowError) as e:
+            if con:con.rollback()
+            return self._result(False,str(e) if isinstance(e,ValueError) else 'JOURNAL_INVALID')
+        finally:
+            if con:con.close()
+
+    def confirm_management_fake(self, action_id, positions):
+        """FAKE-only verification against fake snapshot, not MT5 broker proof.
+
+        Position dictionaries for a trailing action must include `sl`; close
+        requires the ticket to be absent from the full snapshot.
+        """
+        con=None
+        try:
+            snap,_=_snapshot(positions)
+            if type(action_id) is not int or action_id<=0:raise ValueError('AKSI_INVALID')
+            con=self._connect()
+            row=con.execute('SELECT signal,ticket,kind,state,target_sl FROM actions WHERE id=?',(action_id,)).fetchone()
+            if row is None or row[3]!='PENDING':raise ValueError('AKSI_INVALID')
+            signal,ticket,kind,_,target=row
+            entry=con.execute('SELECT symbol,state,ticket FROM intents WHERE signal=?',(signal,)).fetchone()
+            if entry is None or entry[1]!='OPEN' or entry[2]!=ticket:raise ValueError('KEPEMILIKAN_BELUM_TERVERIFIKASI')
+            if kind=='CLOSE':
+                if ticket in snap:raise ValueError('CLOSE_BELUM_TERVERIFIKASI')
+                con.execute("UPDATE intents SET state='CLOSED' WHERE signal=?",(signal,))
+            elif kind=='TRAIL':
+                selected=[p for p in positions if p['ticket']==ticket]
+                if len(selected)!=1 or snap.get(ticket)!=(entry[0],self.identity[2]):raise ValueError('TRAIL_BELUM_TERVERIFIKASI')
+                sl=Decimal(str(selected[0].get('sl')));expected=Decimal(target)
+                if not sl.is_finite() or sl!=expected:raise ValueError('TRAIL_BELUM_TERVERIFIKASI')
+            else:raise ValueError('AKSI_INVALID')
+            con.execute("UPDATE actions SET state='DONE' WHERE id=?",(action_id,));con.commit()
+            return self._result(True,'AKSI_FAKE_TERVERIFIKASI')
+        except (ValueError,TypeError,sqlite3.Error,OSError,InvalidOperation,OverflowError) as e:
             if con:con.rollback()
             return self._result(False,str(e) if isinstance(e,ValueError) else 'JOURNAL_INVALID')
         finally:
