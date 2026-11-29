@@ -1,0 +1,38 @@
+# S4 — Tahap integrasi dan uji broker palsu
+
+## Status penting
+
+**Belum aktif untuk trading.** Pekerjaan ini berada di branch pengembangan, bukan `main`. Engine dan adaptor broker di `main` tetap fail-closed. Tidak ada transaksi, close, atau modifikasi SL/TP pada akun sungguhan atau demo. Menu jadwal v4.76 di `main` masih hanya menyimpan draft; filter belum digunakan untuk trading.
+
+Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL awal dan trailing untuk mengunci profit. Nominal tidak dapat dijamin tepat karena gap, biaya, harga, dan slippage.
+
+## Yang disiapkan dan diuji secara lokal
+
+- **Daily loss:** latch Rp810.000 dari baseline equity WIB per server/login, disimpan dalam SQLite uji; contoh Rp5.000.000 memicu pada Rp4.190.000, tetap berhenti meski equity pulih hari yang sama, reset pada hari WIB berikutnya. Ledger hilang/rusak ditolak dan tidak dibuat ulang diam-diam. Perlu verifikasi lebih lanjut atas integritas file, waktu/koneksi tepercaya, pemulihan, dan pemrosesan atomik bersama broker.
+- **SL dan trailing:** kalkulator rencana berdasar lot manual, tick size/value, bid/ask, stop-level dan estimasi biaya. Hasilnya bukan bukti SL terpasang; tidak memasang TP tetap. Rencana trailing tidak memperlebar SL yang ada. Spesifikasi dan ownership wajib dibuktikan oleh broker sebelum ada pemakaian nyata.
+- **News dan weekend:** adapter untuk jadwal dashboard memeriksa jam WIB, simbol persis broker, rentang, dan mapping mata uang eksplisit. Konfirmasi bahwa cakupan news lengkap wajib diberikan; UI saat ini belum memiliki mekanisme konfirmasi tersebut. Close news simulasi diproses tanpa bergantung pair ON atau daily-loss latch.
+- **Entry dan kapasitas:** fungsi strategi dan seleksi paper dipakai dengan broker palsu dalam memori: maksimal 2 posisi palsu S4 berbeda pair; posisi manual palsu memblokir pair yang sama, namun tidak mengambil slot S4. Prioritas kandidat mengikuti waktu konfirmasi, bukan probabilitas profit. Dedup/sinkronisasi hanya di satu proses palsu, belum aman untuk broker nyata atau restart.
+- **Isolasi:** kelas uji hanya menerima tipe broker palsu lokal; tidak menerima adapter MT4/MT5. Contoh trace: `trace_fake.py`.
+
+## Trace uji terisolasi
+
+Akun dan seluruh posisi berikut adalah fiktif:
+
+1. Posisi manual palsu pada XAUUSDm tetap ada dan menghalangi entry pair tersebut.
+2. Dua posisi S4 palsu pada pair lain dibuat dengan rencana SL; TP tetap kosong.
+3. Floating Rp270.000 menggerakkan rencana trailing dua posisi S4 palsu; posisi manual tidak diubah.
+4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
+5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
+
+Pengujian lengkap: **463 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+
+## Masih wajib sebelum otomatis bisa diaktifkan
+
+1. Sambungkan indikator, lot manual dan jadwal ke engine produksi dengan cakupan kalender yang benar-benar dikonfirmasi pengguna dan daftar mata uang terdampak per simbol. News fiktif tidak boleh dipakai live.
+2. Sediakan ledger dengan perlindungan terhadap penghapusan/penggantian state, account switching, jam keliru, kehilangan koneksi, startup dan restart; recheck equity ketika akan order.
+3. Implementasikan identifikasi kepemilikan S4 yang tahan restart dan aman pada akun netting/hedging; jangan kelola posisi manual/strategi lain. Terapkan dua slot, dedup dan reservasi order dengan proteksi race/ketidakpastian eksekusi broker.
+4. Validasi spesifikasi real simbol, volume minimum/step, tick value, biaya, margin, stop/freeze level, harga mutakhir, dan rekonsiliasi SL dengan broker. Semua kegagalan harus menghentikan entry, bukan mematikan SL.
+5. Perbaiki dan uji terpisah bridge MT4 yang memiliki masalah payload/fallback tanpa SL; bangun jalur MT5 yang aman dan verifikasi hasil order/SL/close/modify. Jangan mengubah SL/TP posisi lama.
+6. Integrasikan event Telegram dan semua tampilan status secara jujur; uji kehilangan koneksi, timeout order, restart, posisi manual dan perubahan akun dengan broker palsu, lalu uji MT5 akun demo setelah pengguna siap.
+
+Hasil backtest sebelumnya menggunakan news fiktif, data publik M1 serta asumsi terbatas. Itu bukan bukti seluruh aturan bekerja dan bukan jaminan profit. Perlu data broker, kalender news dan weekend yang benar untuk uji menyeluruh.
