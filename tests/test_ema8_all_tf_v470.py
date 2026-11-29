@@ -28,4 +28,4 @@ def test_ema8_ada_di_render_setiap_timeframe(tf,monkeypatch):
     assert not chart.grab().isNull()
     assert any(n==8 and length==160 and value is not None for n,length,value in calls)
     assert any(n==21 for n,_,_ in calls)
-    assert any(n==120 for n,_,_ in calls)==(tf in ('H1','H4','D1','W1','MN'))
+    assert any(n==120 and length==160 and value is not None for n,length,value in calls)

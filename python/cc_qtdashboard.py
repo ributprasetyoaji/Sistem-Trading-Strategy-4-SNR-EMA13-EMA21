@@ -282,7 +282,7 @@ class EngineClient(object):
 
     def chart(self, port, sym, tf, timeout=3.0):
         """v4.49/50: candle ASLI per timeframe (M1..MN) dari engine;
-        n=500 utk warmup EMA120 (TF H1 ke atas)."""
+        n=500 utk warmup EMA120 pada semua timeframe M1 sampai MN."""
         body, code = self._get(port, "/api/chart?sym=%s&tf=%s&n=500"
                                % (sym, tf), timeout=timeout)
         return body, code
@@ -1428,14 +1428,14 @@ class Chart(QWidget):
         PW = W - R
         # ---- v4.50 (user): INDIKATOR DI CHART, semua di rataan HL/2 --
         # EMA13 hijau (M1-M30), EMA21 orange dan EMA8 hijau tua
-        # (semua TF M1-MN), EMA120 merah tebal (H1-MN), BB semua TF.
+        # (semua TF M1-MN), EMA120 merah tebal (semua TF M1-MN), BB semua TF.
         tfv = getattr(self.dash, "tf", "M15") or "M15"
         higher = tfv in ("H1", "H4", "D1", "W1", "MN")
         srcv = _hl2(ohlc)
         ema13 = None if higher else _ema_series(srcv, 13)
         ema21 = _ema_series(srcv, 21)
         ema8 = _ema_series(srcv, 8)
-        ema120 = _ema_series(srcv, 120) if higher else None
+        ema120 = _ema_series(srcv, 120)
         bbm, bbu, bbl = _bb_series(srcv, 20, 2.1)
         # v4.51 (user): BB kedua -- periode 20, SELISIH 3.000, semua TF
         # (middle-nya = garis sama dgn BB 20/2.1 karena period & sumber
@@ -1580,7 +1580,7 @@ class Chart(QWidget):
         if ema8 is not None:
             _poly(ema8, _EMA8_C, 1)             # EMA8 HIJAU TUA (semua TF)
         if ema120 is not None:
-            _poly(ema120, RED, 3)               # EMA120 MERAH TEBAL (H1+)
+            _poly(ema120, RED, 3)               # EMA120 MERAH TEBAL (semua TF)
         p.restore()
         for val, c0, nm in ((top.get("sl"), RED, "SL"),
                             (top.get("tp"), GRN, "TP")):
@@ -1634,7 +1634,7 @@ class Chart(QWidget):
             p.setFont(sans(7))
             p.drawText(QPointF(10, H - 42), source)
         notice = top.get("chart_notice") or ""
-        if higher and len(srcv) < 121:
+        if len(srcv) < 121:
             notice = (notice + "  |  " if notice else "") + \
                 "EMA120: riwayat belum cukup (%d candle; perlu 121)" % len(srcv)
         if notice:

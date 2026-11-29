@@ -3,7 +3,7 @@
 1. EMA13 HIJAU       -- TF M1..M30
 2. EMA21 ORANGE      -- semua TF (M1 s.d. MN)
 3. EMA8 HIJAU TUA    -- semua TF M1 s.d. MN
-4. EMA120 MERAH TEBAL-- TF H1 s.d. MN
+4. EMA120 MERAH TEBAL-- TF M1 s.d. MN
 5. BB(20, 2.1) semua TF -- middle BIRU putus-putus, upper/lower abu tipis
 """
 import ast
@@ -87,12 +87,13 @@ def test_paint_gambar_semua_indikator():
     assert "_poly(bbu, _BB_L_C, 1)" in seg                  #    upper abu
     assert "_poly(bbl, _BB_L_C, 1)" in seg                  #    lower abu
     assert Q._EMA21_C == "#ff9f2e" and Q._EMA8_C == "#128a45"
-    # dihitung dari HL/2; EMA120 gating H1+, EMA8 semua TF
+    # dihitung dari HL/2; EMA120 dan EMA8 semua TF
     assert "_hl2(ohlc)" in seg
     assert '("H1", "H4", "D1", "W1", "MN")' in seg
     assert "ema8 = _ema_series(srcv, 8)" in seg
     assert "ema8 = _ema_series(srcv, 8) if higher" not in seg
-    assert "_ema_series(srcv, 120)" in seg
+    assert "ema120 = _ema_series(srcv, 120)" in seg
+    assert "ema120 = _ema_series(srcv, 120) if higher" not in seg
     assert "_ema_series(srcv, 13)" in seg
     # garis harga cyan lama diganti indikator
     assert "QPen(qcol(CY, 80), 3)" not in seg
