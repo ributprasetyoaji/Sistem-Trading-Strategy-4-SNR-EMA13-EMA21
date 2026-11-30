@@ -2840,7 +2840,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         st_col = {"TRADING": AMBER, "READY": GRN, "HOLD": CY, "BLOCKED": TX,
                   "WAIT": TX, "MONITOR": TX, "DATA LAMA": AMBER, "FILTER OK": GRN,
                   "PAIR OFF": DIM, "SISTEM OFF": DIM, "NEWS": AMBER, "WEEKEND": AMBER,
-                  "LOT BELUM": AMBER, "LOT INVALID": RED}
+                  "LOT BELUM": AMBER, "LOT INVALID": RED, "POSISI ADA": AMBER}
         # v4.47 (user): JAGA POSISI SCROLL -- dulu tabel pair dibangun
         # ulang total tiap refresh (setRowCount(0) -> insert ulang semua
         # baris) -> scrollbar vertikal jatuh ke 0 terus, scroll ke bawah
@@ -2864,7 +2864,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                    'NEWS_BLOKIR':'NEWS','WEEKEND_BLOKIR':'WEEKEND',
                    'LOT_BELUM_DIISI':'LOT BELUM', 'LOT_TIDAK_SESUAI_BROKER':'LOT INVALID'}
             stag = ("DATA LAMA" if r.get("status") == "DATA LAMA" else
-                    ("FILTER OK" if gate.get('config_ready') else names.get(gate.get('reason'), 'BLOCKED')))
+                    ("POSISI ADA" if gate.get("config_ready") and "SUDAH_ADA_POSISI_PAIR" in r.get("preliminary_blockers",[]) else
+                     ("FILTER OK" if gate.get('config_ready') else names.get(gate.get('reason'), 'BLOCKED'))))
             stag = "WAIT" if stag == "SNIPER_WAIT" else stag
             if stag not in st_col:
                 stag = "WAIT"
@@ -2910,7 +2911,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     continue
                 it = QTableWidgetItem(str(v0))
                 if c0 == 8:
-                    it.setToolTip("Filter sistem: %s. Strategi entry dan close otomatis belum tersedia." % gate.get('reason','BELUM_DIEVALUASI'))
+                    it.setToolTip("Filter: %s. Hambatan awal: %s. Bukan izin order; entry dan close belum tersedia." % (gate.get('reason','BELUM_DIEVALUASI'), ", ".join(r.get("preliminary_blockers", []))))
                 it.setFont(mono(8, c0 == 1))
                 it.setForeground(QColor(st_col.get(stag, TX))
                                  if c0 in (5, 8) else QColor(TX))

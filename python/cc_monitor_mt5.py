@@ -49,12 +49,12 @@ class Monitor:
     def status(self):
         with self.lock:
             now=time.time()
-            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.80-filter',
+            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.81-preparation',
                  'ts':time.strftime('%Y-%m-%d %H:%M:%S'), 'ts_epoch':now,
                  'ts_wib':time.strftime('%Y-%m-%d %H:%M:%S',time.gmtime(now+25200)),
                  'terminal':'MT5','mode':'OFFLINE','connected':False,'risk':{'trade_on':False},
                  'modules':{'news':True},'metrics':{},'account':{},'positions':[], 'scanner':[],
-                 'positions_available':False,'account_available':False,'uptime_min':int((now-self.started)/60)}
+                 'positions_available':False,'account_available':False,'symbols_available':False,'uptime_min':int((now-self.started)/60)}
             try:
                 a=self._connected(); positions=self.api.positions_get()
                 if positions is None: raise RuntimeError('Posisi MT5 tidak tersedia')
@@ -89,18 +89,32 @@ class Monitor:
                         try: info=self.api.symbol_info(name)
                         except Exception: info=None
                         control=evaluate_pair_controls(symbol=name,settings=settings,schedule=schedule,now=now,symbol_info=info)
+                        blockers=['STRATEGI_DAN_EKSEKUSI_BELUM_TERSEDIA']
+                        if not fresh:blockers.append('HARGA_LAMA_ATAU_TIDAK_TERSEDIA')
+                        if any(str(getattr(p,'symbol','')).upper()==name.upper() for p in positions):
+                            blockers.append('SUDAH_ADA_POSISI_PAIR')
+                        if getattr(a,'trade_mode',None)==getattr(self.api,'ACCOUNT_TRADE_MODE_REAL',2):
+                            blockers.append('LIVE_BELUM_DIIJINKAN')
+                        elif getattr(a,'trade_mode',None)!=getattr(self.api,'ACCOUNT_TRADE_MODE_DEMO',0):
+                            blockers.append('MODE_AKUN_TIDAK_DIIZINKAN')
                         config=settings.get('data',{}).get('pairs',{}).get(name.upper(),{})
                         quotes.append({'symbol':name,'price':float(bid),'digits':int(item.digits),
                             'spread':getattr(item,'spread',0),'regime':'-','signal':'-','score':0,
                             'trend_pct':0,'status':'MONITOR' if fresh else 'DATA LAMA',
-                            'sw':bool(config.get('enabled',False)),'lot':config.get('lot',''), 'controls':control})
+                            'sw':bool(config.get('enabled',False)),'lot':config.get('lot',''), 'controls':control,
+                            'preliminary_blockers':blockers})
                 final=self.api.account_info()
                 if final is None or (final.login,final.server)!=(a.login,a.server):
                     raise RuntimeError('Akun MT5 berubah saat pembacaan')
-                out.update(scanner=quotes,controls_status={'running':True,'power':settings.get('data',{}).get('power',False),
+                account_mode=getattr(a,'trade_mode',None)
+                if account_mode==getattr(self.api,'ACCOUNT_TRADE_MODE_DEMO',0):mode='DEMO'
+                elif account_mode==getattr(self.api,'ACCOUNT_TRADE_MODE_REAL',2):mode='LIVE'
+                elif account_mode==getattr(self.api,'ACCOUNT_TRADE_MODE_CONTEST',1):mode='CONTEST'
+                else:mode='UNKNOWN'
+                out.update(scanner=quotes,symbols_available=symbols is not None,controls_status={'running':True,'power':settings.get('data',{}).get('power',False),
                     'configuration_error':settings.get('error',True),'schedule_error':schedule.get('error',True),
                     'news_confirmed':schedule.get('news_confirmed',False),'entry_implemented':False,
-                    'news_close_implemented':False},connected=True,mode='DEMO' if getattr(a,'trade_mode',None)==getattr(self.api,'ACCOUNT_TRADE_MODE_DEMO',0) else 'LIVE',
+                    'news_close_implemented':False},connected=True,mode=mode,
                     account_available=True,positions_available=True,positions=rows,
                     account={'login':str(a.login),'server':a.server,'currency':a.currency,'name':getattr(a,'name',''),
                              'leverage':getattr(a,'leverage',0)},
@@ -131,7 +145,7 @@ class Monitor:
         if snap is None:return self.status()
         if time.time()-snap.get('ts_epoch',0)>10:
             out=dict(snap);out.update(engine_stale=True,connected=False,account_available=False,
-                                      positions_available=False,positions=[],scanner=[],metrics={},account={})
+                                      positions_available=False,symbols_available=False,positions=[],scanner=[],metrics={},account={})
             out['monitor_error']='Monitor tidak merespons; data lama tidak digunakan'
             return out
         return snap

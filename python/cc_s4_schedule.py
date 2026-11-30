@@ -6,12 +6,47 @@ import os
 import re
 import tempfile
 import threading
+from contextlib import contextmanager
 
 WIB = timezone(timedelta(hours=7))
 SYMBOL = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
 CURRENCY = re.compile(r'^[A-Z]{3}$')
 DAYS = ('SENIN','SELASA','RABU','KAMIS','JUMAT','SABTU','MINGGU')
 EMPTY = {'news': {'start':'', 'end':'', 'events':[]}, 'weekend':[]}
+
+
+@contextmanager
+def _writer_lock(path):
+    """Advisory lock shared by cooperating processes; never remove the lock file."""
+    parent=os.path.dirname(os.path.abspath(path));os.makedirs(parent,exist_ok=True)
+    lock_path=os.path.abspath(path)+'.lock'
+    with open(lock_path,'a+b') as f:
+        f.seek(0,os.SEEK_END)
+        if f.tell()==0:
+            f.write(b'0');f.flush()
+        f.seek(0)
+        if os.name=='nt':
+            import msvcrt
+            msvcrt.locking(f.fileno(),msvcrt.LK_LOCK,1)
+            try:yield
+            finally:
+                f.seek(0);msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(),fcntl.LOCK_EX)
+            try:yield
+            finally:fcntl.flock(f.fileno(),fcntl.LOCK_UN)
+
+
+def _disk_bytes(path):
+    try:
+        with open(path,'rb') as f:return f.read()
+    except FileNotFoundError:return None
+
+
+def _check_unchanged(path, expected):
+    if _disk_bytes(path)!=expected:
+        raise ValueError('Pengaturan berubah di proses lain; tutup dan buka kembali dashboard')
 
 
 def _date(text):
@@ -77,18 +112,22 @@ class ScheduleStore:
     def __init__(self,path='data/s4_schedule.json'):
         self.path=path;self.lock=threading.RLock();self.revision=0
         self.data=copy.deepcopy(EMPTY);self.error=False;self.news_confirmed=False
+        self._disk=None
         try:
-            with open(path,encoding='utf-8') as f: obj=json.load(f)
+            self._disk=_disk_bytes(path)
+            if self._disk is None:raise FileNotFoundError(path)
+            obj=json.loads(self._disk.decode('utf-8'))
             if not isinstance(obj,dict) or set(obj) not in ({'revision','data'},{'revision','data','news_confirmed'}) or type(obj.get('news_confirmed',False)) is not bool or isinstance(obj['revision'],bool) or not isinstance(obj['revision'],int) or obj['revision']<0:
                 raise ValueError('File tidak valid')
             self.data=validate(obj['data']);self.revision=obj['revision'];self.news_confirmed=obj.get('news_confirmed',False)
         except FileNotFoundError:pass
-        except (OSError,ValueError,TypeError,KeyError):self.error=True
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError):self.error=True
     def snapshot(self):
         with self.lock:return {'revision':self.revision,'data':copy.deepcopy(self.data),'error':self.error,'trading_active':False,'news_confirmed':self.news_confirmed}
     def save(self,data,revision,news_confirmed=None):
-        with self.lock:
+        with self.lock, _writer_lock(self.path):
             if self.error:raise ValueError('File jadwal rusak; tidak ditimpa')
+            _check_unchanged(self.path,self._disk)
             if news_confirmed is None:news_confirmed=self.news_confirmed
             if type(news_confirmed) is not bool:raise ValueError('Konfirmasi kalender tidak valid')
             if isinstance(revision,bool) or not isinstance(revision,int) or revision!=self.revision:raise ValueError('Jadwal berubah; muat ulang')
@@ -103,25 +142,28 @@ class ScheduleStore:
                 if tmp:
                     try:os.unlink(tmp)
                     except OSError:pass
+            self._disk=_disk_bytes(self.path)
             self.data=clean;self.revision=rev;self.news_confirmed=news_confirmed
             return self.snapshot()
 
 
 class DashboardDraft:
-    """Settings storage only: never read by the MT5 monitor or an order engine.
+    """Local settings read by the monitor; not an order authorization.
 
-    Telegram credentials are stored as plaintext local draft. Protect the folder
-    using operating-system permissions. No notification is sent by this module.
+    Telegram credentials are plaintext. Protect the folder with OS permissions.
     """
     def __init__(self,path='data/dashboard_draft.json'):
         self.path=path;self.lock=threading.RLock();self.error=False
         self.data={'version':1,'power':False,'pairs':{},'parameters':'',
                    'telegram':{'token':'','chat_id':''}}
+        self._disk=None
         try:
-            with open(path,encoding='utf-8') as f: data=json.load(f)
+            self._disk=_disk_bytes(path)
+            if self._disk is None:raise FileNotFoundError(path)
+            data=json.loads(self._disk.decode('utf-8'))
             self.data=self._validate(data)
         except FileNotFoundError:pass
-        except (OSError,ValueError,TypeError,KeyError):self.error=True
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError):self.error=True
 
     def _validate(self,data):
         from decimal import Decimal,InvalidOperation
@@ -146,8 +188,9 @@ class DashboardDraft:
             return copy.deepcopy(self.data)
 
     def save(self,data):
-        with self.lock:
+        with self.lock, _writer_lock(self.path):
             if self.error:raise ValueError('File draft rusak; tidak akan ditimpa')
+            _check_unchanged(self.path,self._disk)
             clean=self._validate(data)
             parent=os.path.dirname(os.path.abspath(self.path));os.makedirs(parent,exist_ok=True);tmp=None
             try:
@@ -161,8 +204,41 @@ class DashboardDraft:
                 if tmp:
                     try:os.unlink(tmp)
                     except OSError:pass
+            self._disk=_disk_bytes(self.path)
             self.data=clean
             return self.snapshot()
+
+
+def evaluate_news_close_warning(*,symbol,settings,schedule,now,symbol_info):
+    """Informational warning, NOT a close authorization or order.
+
+    Independent of entry lot, power and weekend, but only for enabled pairs.
+    Returns UNKNOWN on missing information instead of saying there is no risk.
+    """
+    import math
+    try:
+        if not isinstance(symbol,str) or not SYMBOL.fullmatch(symbol):raise ValueError()
+        if not isinstance(settings,dict) or settings.get('error') is not False:raise ValueError()
+        row=settings['data']['pairs'].get(symbol.upper())
+        if row is None:return 'PAIR_OFF'
+        if type(row.get('enabled')) is not bool:raise ValueError()
+        if not row['enabled']:return 'PAIR_OFF'
+        if isinstance(now,bool) or not math.isfinite(float(now)) or float(now)<=0:raise ValueError()
+        now=float(now)
+        if not isinstance(schedule,dict) or schedule.get('error') is not False or schedule.get('news_confirmed') is not True:raise ValueError()
+        news=validate(schedule['data'])['news']
+        if not news['start'] or not news['end']:raise ValueError()
+        start=datetime.strptime(news['start'],'%Y-%m-%d').replace(tzinfo=WIB).timestamp()
+        end=(datetime.strptime(news['end'],'%Y-%m-%d')+timedelta(days=1)).replace(tzinfo=WIB).timestamp()
+        if start>now-1800 or end<now+3600:raise ValueError()
+        currencies={str(symbol_info.currency_base).upper(),str(symbol_info.currency_profit).upper()}
+        if any(not CURRENCY.fullmatch(c) for c in currencies):raise ValueError()
+        for ev in news['events']:
+            t=datetime.strptime(ev['date']+' '+ev['time'],'%Y-%m-%d %H:%M').replace(tzinfo=WIB).timestamp()
+            if ev['currency'] in currencies and t-1800<=now<t+1800:return 'TUTUP_NEWS_PERLU_DITANGANI'
+        return 'TIDAK_ADA_NEWS_TUTUP'
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,OSError):
+        return 'TIDAK_DIKETAHUI'
 
 
 def evaluate_pair_controls(*, symbol, settings, schedule, now, symbol_info):
@@ -176,6 +252,9 @@ def evaluate_pair_controls(*, symbol, settings, schedule, now, symbol_info):
     import math
     out={'config_ready':False,'reason':'DATA_TIDAK_VALID','news':'BELUM_SIAP',
          'weekend':'BELUM_SIAP','news_close_intent':False,'order_allowed':False}
+    warning=evaluate_news_close_warning(symbol=symbol,settings=settings,schedule=schedule,now=now,symbol_info=symbol_info)
+    out['news_close_warning']=warning
+    out['news_close_intent']=warning=='TUTUP_NEWS_PERLU_DITANGANI'
     try:
         if isinstance(now,bool) or not math.isfinite(float(now)) or float(now)<=0:raise ValueError('WAKTU_INVALID')
         now=float(now)
