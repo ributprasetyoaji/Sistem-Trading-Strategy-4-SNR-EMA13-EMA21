@@ -3,7 +3,8 @@
 No MT5 orders, no authorization, and not wired to the runtime. Tests use fake
 linear calculators. The caller must supply a contemporaneous verified account,
 quote, volume/specification and order_calc_profit; real broker behavior and
-slippage can differ. Decimal money targets are gross, excluding fees/swap.
+slippage can differ. Initial risk uses supplied cost estimates; trailing
+targets are gross, excluding fees and swap.
 """
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR
 from .entry2_rules import amount, stop_budget, trailing_target
@@ -39,22 +40,28 @@ def _calc(callback,side,symbol,volume,entry,stop):
     except Exception:raise ValueError('KALKULASI_PROFIT_TIDAK_TERSEDIA')
 
 
-def initial_plan(*,side,symbol,currency,volume,bid,ask,tick_size,point,stops_points,calc_profit):
-    """Most distant broker-grid SL within gross budget, or fail closed.
+def initial_plan(*,side,symbol,currency,volume,bid,ask,tick_size,point,stops_points,estimated_commission,estimated_swap_pnl,calc_profit):
+    """Most distant grid SL within estimated NET loss budget, or fail closed.
 
-    Search assumes monotonic profit as stop moves away from entry. No fees,
-    spread change, slippage, freeze or future conversion are guaranteed.
+    estimated_commission is a nonnegative estimate of total opening and closing
+    commission in account currency; estimated_swap_pnl is signed (negative is
+    a debit). Neither may be missing. These are caller estimates, NOT verified
+    broker charges or guaranteed future swap. Spread change, slippage, freeze
+    and conversion can make the actual loss exceed the budget. Search assumes
+    profit is monotonic as stop moves away from the entry.
     """
     try:
         if not isinstance(symbol,str) or not symbol or not callable(calc_profit):raise ValueError('INPUT_INVALID')
         volume=positive(volume);bid,ask,tick,point,freeze,bound=_quote(side,bid,ask,tick_size,point,stops_points,0)
         entry=ask if side=='BUY' else bid;budget=stop_budget(currency)
-        def loss(distance):
+        commission=positive(estimated_commission,zero=True);swap=amount(estimated_swap_pnl)
+        def gross_loss(distance):
             k=bound-distance if side=='BUY' else bound+distance
             if k<=0:raise ValueError('HARGA_STOP_INVALID')
             pnl=_calc(calc_profit,side,symbol,volume,entry,tick*k)
             if pnl>=0:raise ValueError('STOP_BUKAN_RUGI')
             return -pnl
+        def loss(distance):return gross_loss(distance)+commission-swap
         near=loss(0)
         if near>budget:raise ValueError('STOP_MINIMUM_MELEBIHI_BUDGET')
         lo=0;hi=1;max_steps=min(bound-1,2_000_000_000) if side=='BUY' else 2_000_000_000
@@ -70,7 +77,8 @@ def initial_plan(*,side,symbol,currency,volume,bid,ask,tick_size,point,stops_poi
         stop=tick*(bound-lo if side=='BUY' else bound+lo)
         final=loss(lo)
         if final<near or final>budget or loss(hi)<=budget:raise ValueError('KALKULASI_STOP_TIDAK_KONSISTEN')
-        return {'ok':True,'sl':stop,'estimated_gross_loss':final,'budget':budget,'order_allowed':False,'reason':'RENCANA_SAJA'}
+        return {'ok':True,'sl':stop,'estimated_gross_loss':gross_loss(lo),'estimated_commission':commission,
+                'estimated_swap_pnl':swap,'estimated_net_loss':final,'budget':budget,'order_allowed':False,'reason':'RENCANA_SAJA'}
     except (ValueError,TypeError,OverflowError,InvalidOperation,ZeroDivisionError) as e:
         return {'ok':False,'sl':None,'order_allowed':False,'reason':str(e) if isinstance(e,ValueError) else 'PERENCANAAN_SL_GAGAL'}
 

@@ -1,10 +1,10 @@
-# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.85
+# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.86
 
 Aplikasi membaca akun, posisi, harga dan chart dari MT5, mengevaluasi switch pair, lot, news dan weekend, dan menjalankan worker demo eksperimental. **Sinyal Entry-2 S4 tampil sebagai simulasi; strategi belum terhubung ke eksekusi order.** Tanpa konfigurasi risiko dan jurnal yang dibuat dengan sengaja, worker hanya menunggu dan tidak mengirim transaksi. Jika dikonfigurasi, ia dapat menutup posisi S4 yang sudah terverifikasi; jalur MT5 ini belum diuji pada broker nyata. `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed=False` pada evaluator monitor hanya berarti evaluator itu tidak memberikan otorisasi; nilai tersebut **bukan saklar pemutus order pada worker**.
 
 ## Pratinjau sinyal Strategy 4
 
-Untuk pair ON yang terlihat di Market Watch dan memiliki harga mutakhir, kolom SIGNAL menampilkan BUY/SELL dari candle tutup H1/M5/M1 berdasarkan Entry-2. Label simulasi berarti **bukan order atau izin trading**; hasil indikator belum diuji paritas dengan MT5/broker. Filter OK bukan izin entry. Data chart yang kurang atau lama meniadakan sinyal. Target SL awal dalam simulasi adalah Rp210.000 per entry (kurs Rp18.000/USD); ini belum menjadi SL broker. Daily loss S4, SL/trailing broker dan Telegram belum terintegrasi. **Strategi selain S4 tidak diaktifkan.**
+Untuk pair ON yang terlihat di Market Watch dan memiliki harga mutakhir, kolom SIGNAL menampilkan BUY/SELL dari candle tutup H1/M5/M1 berdasarkan Entry-2. Label simulasi berarti **bukan order atau izin trading**; hasil indikator belum diuji paritas dengan MT5/broker. Filter OK bukan izin entry. Data chart yang kurang atau lama meniadakan sinyal. Target SL awal dalam simulasi adalah Rp270.000 per entry termasuk estimasi komisi dan swap (kurs Rp18.000/USD); ini belum menjadi SL broker dan biaya aktual dapat berbeda. Daily loss S4, SL/trailing broker dan Telegram belum terintegrasi. **Strategi selain S4 tidak diaktifkan.**
 
 ## Operasional empat menu
 

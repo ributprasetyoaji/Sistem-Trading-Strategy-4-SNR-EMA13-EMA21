@@ -10,7 +10,7 @@ def fake_profit(side,symbol,volume,entry,stop):
     return (Decimal(str(stop))-Decimal(str(entry)))*Decimal(str(volume))*100*multiplier
 
 def initial(side='BUY',**kw):
-    args=dict(side=side,symbol='XAUUSD',currency='USD',volume='.1',bid='2000',ask='2000.2',tick_size='.01',point='.01',stops_points='10',calc_profit=fake_profit);args.update(kw)
+    args=dict(side=side,symbol='XAUUSD',currency='USD',volume='.1',bid='2000',ask='2000.2',tick_size='.01',point='.01',stops_points='10',estimated_commission='0',estimated_swap_pnl='0',calc_profit=fake_profit);args.update(kw)
     return initial_plan(**args)
 
 def trail(side='BUY',**kw):
@@ -18,9 +18,9 @@ def trail(side='BUY',**kw):
     if side=='SELL':args.update(bid='1997.8',ask='1998',existing_sl='2002')
     args.update(kw);return trailing_plan(**args)
 
-@pytest.mark.parametrize('side,sl',[('BUY',Decimal('1999.04')),('SELL',Decimal('2001.16'))])
+@pytest.mark.parametrize('side,sl',[('BUY',Decimal('1998.70')),('SELL',Decimal('2001.50'))])
 def test_initial_stop_budget_with_spread(side,sl):
-    r=initial(side);assert r['ok'] and r['sl']==sl and r['estimated_gross_loss']==Decimal('11.6') and r['budget']==Decimal(210000)/Decimal(18000) and not r['order_allowed']
+    r=initial(side);assert r['ok'] and r['sl']==sl and r['estimated_gross_loss']==Decimal('15') and r['estimated_net_loss']==Decimal('15') and r['budget']==Decimal('15') and not r['order_allowed']
 
 def test_stop_level_and_unavailable_calculation_fail_closed():
     assert initial(stops_points='2000')['reason']=='STOP_MINIMUM_MELEBIHI_BUDGET'
@@ -46,3 +46,19 @@ def test_trailing_blocks_when_target_unavailable_or_freeze_hit(side):
 
 def test_zero_cost_no_telegram_or_network_dependency():
     assert initial()['ok'] and trail()['ok']
+
+
+@pytest.mark.parametrize('side,sl',[('BUY',Decimal('1998.85')),('SELL',Decimal('2001.35'))])
+def test_initial_stop_includes_commission_and_negative_swap(side,sl):
+    r=initial(side,estimated_commission='1',estimated_swap_pnl='-0.5')
+    assert r['ok'] and r['sl']==sl and r['estimated_gross_loss']==Decimal('13.5')
+    assert r['estimated_net_loss']==Decimal('15') and r['budget']==Decimal('15')
+
+def test_initial_stop_requires_both_cost_estimates():
+    assert not initial(estimated_commission=None)['ok']
+    assert not initial(estimated_swap_pnl=None)['ok']
+    assert initial(estimated_commission='16')['reason']=='STOP_MINIMUM_MELEBIHI_BUDGET'
+
+def test_initial_stop_signed_swap_credit_affects_estimate():
+    r=initial(estimated_commission='1',estimated_swap_pnl='0.5')
+    assert r['ok'] and r['sl']==Decimal('1998.75') and r['estimated_net_loss']==Decimal('15')

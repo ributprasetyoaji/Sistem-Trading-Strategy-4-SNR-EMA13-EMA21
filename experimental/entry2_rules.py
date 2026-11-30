@@ -31,7 +31,7 @@ def from_idr(value,currency):
     raise ValueError('MATA_UANG_TIDAK_DIDUKUNG')
 
 
-def stop_budget(currency):return from_idr('210000',currency)
+def stop_budget(currency):return from_idr('270000',currency)
 
 def daily_limit(currency):return from_idr('810000',currency)
 
