@@ -35,10 +35,10 @@ def read_demo_snapshot(mt5):
             return blocked
         positions=[]
         for item in raw:
-            ticket=getattr(item,'ticket',None);magic=getattr(item,'magic',None)
-            if type(ticket) is not int or type(magic) is not int:
+            ticket=getattr(item,'ticket',None);magic=getattr(item,'magic',None);identifier=getattr(item,'identifier',None)
+            if type(ticket) is not int or type(magic) is not int or type(identifier) is not int:
                 return blocked
-            positions.append({'ticket':ticket,'symbol':getattr(item,'symbol',None),'magic':magic})
+            positions.append({'ticket':ticket,'symbol':getattr(item,'symbol',None),'magic':magic,'identifier':identifier})
         _snapshot(positions)
         last=mt5.account_info(); term2=mt5.terminal_info()
         if last is None or term2 is None or getattr(term2,'connected',None) is not True:

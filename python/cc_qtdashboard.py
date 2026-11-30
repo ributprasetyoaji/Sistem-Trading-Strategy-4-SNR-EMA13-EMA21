@@ -3333,6 +3333,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             msg, c0 = (("SISTEM OFF — STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF", AMBER)
                        if s.get("strategy_empty") else
                        ("MANUAL HALT — NO NEW ORDERS", RED))
+        elif (s.get("s4_shadow") or {}).get("phase") in ("SHADOW", "BLOCKED"):
+            msg, c0 = "S4 SHADOW — ANALISA SAJA; ENTRY & EXIT OTOMATIS OFF", AMBER
         elif s.get("strategy_empty"):
             msg, c0 = "SISTEM ON — STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF", AMBER
         elif rsk.get("halted"):

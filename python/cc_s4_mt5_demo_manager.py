@@ -57,18 +57,19 @@ class ExperimentalDemoManager:
                     raise ValueError('AKUN_DEMO_TIDAK_TERVERIFIKASI')
                 con=journal._connect()
                 try:
-                    rows=con.execute("SELECT signal,symbol FROM intents WHERE state='OPEN' AND ticket=?",(ticket,)).fetchall()
+                    rows=con.execute("SELECT signal,symbol,position_id FROM intents WHERE state='OPEN' AND ticket=?",(ticket,)).fetchall()
                     pending=con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING' AND ticket=?",(ticket,)).fetchone()[0]
                 finally:con.rollback();con.close();con=None
                 if pending:raise ValueError('AKSI_TICKET_BELUM_TERREKONSILIASI')
                 if len(rows)!=1:raise ValueError('KEPEMILIKAN_BELUM_TERVERIFIKASI')
-                signal,symbol=rows[0]
+                signal,symbol,position_id=rows[0]
+                if type(position_id) is not int or position_id<=0:raise ValueError('POSITION_ID_INVALID')
                 if sum(p['ticket']==ticket and p['symbol'].upper()==symbol and p['magic']==journal.identity[2] for p in snap['positions'])!=1:
                     raise ValueError('KEPEMILIKAN_BELUM_TERVERIFIKASI')
                 positions=mt5.positions_get()
                 if positions is None:raise ValueError('POSISI_TIDAK_TERSEDIA')
                 matches=[p for p in positions if getattr(p,'ticket',None)==ticket]
-                if len(matches)!=1:raise ValueError('POSISI_TIDAK_TERVERIFIKASI')
+                if len(matches)!=1 or getattr(matches[0],'identifier',None)!=position_id:raise ValueError('POSISI_TIDAK_TERVERIFIKASI')
                 p=matches[0];sym=getattr(p,'symbol',None)
                 cfgs=[c for c in pairs if isinstance(c,dict) and c.get('symbol')==sym]
                 if len(cfgs)!=1 or not isinstance(sym,str) or sym.upper()!=symbol or getattr(p,'magic',None)!=journal.identity[2]:
@@ -155,7 +156,7 @@ class ExperimentalDemoManager:
                     m=[x for x in raw if getattr(x,'ticket',None)==ticket]
                     if len(m)!=1 or getattr(m[0],'magic',None)!=journal.identity[2] or getattr(m[0],'symbol',None)!=sym or Decimal(str(getattr(m[0],'volume',None)))!=vol or Decimal(str(getattr(m[0],'sl',None)))!=target or Decimal(str(getattr(m[0],'tp',None)))!=tp:
                         raise ValueError('TRAIL_TIDAK_TERVERIFIKASI')
-                complete=[{'ticket':x.ticket,'symbol':x.symbol,'magic':x.magic,'sl':x.sl} for x in raw]
+                complete=[{'ticket':x.ticket,'identifier':x.identifier,'symbol':x.symbol,'magic':x.magic,'sl':x.sl} for x in raw]
                 confirmed=journal.confirm_management_demo_checked(action['action_id'],complete)
                 if not confirmed['ok']:raise ValueError('JOURNAL_AKSI_TIDAK_TERVERIFIKASI')
                 out.update(ok=True,reason=kind+'_DEMO_TERVERIFIKASI_TERBATAS',ticket=ticket)

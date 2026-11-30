@@ -61,7 +61,7 @@ def test_manager_default_and_hard_interlock_never_sends(tmp_path,monkeypatch):
 
 def test_demo_stub_trails_verified_s4_only_even_if_pair_off(tmp_path):
     m,a,p=opened(tmp_path);p.profit=15.;m.tick.bid=1980.;m.tick.ask=1980.2;a['pairs'][0]['enabled']=False
-    manual=N(ticket=5,symbol='XAUUSD',magic=0,sl=1800.,tp=0.,volume=.01,type=0);m.positions.append(manual)
+    manual=N(ticket=5,identifier=5,symbol='XAUUSD',magic=0,sl=1800.,tp=0.,volume=.01,type=0);m.positions.append(manual)
     old=p.sl;r=run(m,a)
     assert r['ok'] and r['reason']=='TRAIL_DEMO_TERVERIFIKASI_TERBATAS' and p.sl<old
     assert manual.sl==1800 and m.actions[0]['position']==42
@@ -69,7 +69,7 @@ def test_demo_stub_trails_verified_s4_only_even_if_pair_off(tmp_path):
 
 def test_news_close_only_owned_pair_even_if_switch_off_and_daily_not_consulted(tmp_path):
     m,a,p=opened(tmp_path);news(a);a['pairs'][0]['enabled']=False
-    manual=N(ticket=5,symbol='XAUUSD',magic=0,sl=1800.,tp=0.,volume=.01,type=0);m.positions.append(manual)
+    manual=N(ticket=5,identifier=5,symbol='XAUUSD',magic=0,sl=1800.,tp=0.,volume=.01,type=0);m.positions.append(manual)
     r=run(m,a);assert r['ok'] and r['reason']=='CLOSE_DEMO_TERVERIFIKASI_TERBATAS'
     assert [p.ticket for p in m.positions]==[5] and m.actions[0]['position']==42
     assert run(m,a,ticket=5)['reason']=='KEPEMILIKAN_BELUM_TERVERIFIKASI'
@@ -93,7 +93,7 @@ def test_real_mode_wrong_ticket_and_unknown_snapshot_never_sent(tmp_path):
     assert not run(m,a)['ok'] and not m.actions;m.positions_get=original
 
 def test_unknown_entry_does_not_prevent_news_close_known_position(tmp_path):
-    m,a,p=opened(tmp_path);snap=[{'ticket':42,'symbol':'XAUUSD','magic':8455001}]
+    m,a,p=opened(tmp_path);snap=[{'ticket':42,'symbol':'XAUUSD','magic':8455001,'identifier':99}]
     assert a['journal'].reserve('pending','EURUSD',snap)['ok']
     assert a['journal'].mark_attempted('pending')['ok']
     news(a);r=run(m,a)

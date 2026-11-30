@@ -39,7 +39,7 @@ class FakeMT5:
     def order_calc_margin(self,kind,symbol,volume,price):return 20
     def order_check(self,request):return SimpleNamespace(retcode=0)
     def seed_manual(self,symbol):
-        p=SimpleNamespace(ticket=self._next,symbol=symbol,magic=0,type=0,volume=.01,sl=1800.,tp=0.)
+        p=SimpleNamespace(ticket=self._next,identifier=self._next,symbol=symbol,magic=0,type=0,volume=.01,sl=1800.,tp=0.)
         self._next+=1;self._positions.append(p);return p.ticket
     def _simulate_send(self,request):
         """Pure in-memory mutation; only callable on the internal fake instance."""
@@ -48,7 +48,7 @@ class FakeMT5:
         ticket=self._next;self._next+=1
         sl=0.0 if self.behavior=='missing_sl' else request['sl']
         volume=request['volume']/2 if self.behavior=='partial' else request['volume']
-        p=SimpleNamespace(ticket=ticket,symbol=request['symbol'],magic=request['magic'],
+        p=SimpleNamespace(ticket=ticket,identifier=ticket,symbol=request['symbol'],magic=request['magic'],
             type=request['type'],volume=volume,sl=sl,tp=request['tp'],price_open=request['price'],profit=0.,time=self.tick.time)
         self._positions.append(p)
         if self.behavior=='timeout_after_fill':raise TimeoutError('Hasil fake tidak diketahui')
@@ -103,7 +103,7 @@ def _manage_fake(mt5,now,pairs,schedule_snapshot,journal,out):
             if not mt5._modify_fake(ticket,plan['sl']):raise ValueError('TRAIL_FAKE_GAGAL')
             after=read_demo_snapshot(mt5)
             if not after['ok']:raise ValueError('TRAIL_FAKE_BELUM_TERREKONSILIASI')
-            full=[{'ticket':x.ticket,'symbol':x.symbol,'magic':x.magic,'sl':x.sl} for x in mt5.positions_get()]
+            full=[{'ticket':x.ticket,'identifier':x.identifier,'symbol':x.symbol,'magic':x.magic,'sl':x.sl} for x in mt5.positions_get()]
             if not journal.confirm_management_fake(action['action_id'],full)['ok']:
                 raise ValueError('TRAIL_FAKE_BELUM_TERREKONSILIASI')
             out['trailed_fake'].append(ticket);snap=after

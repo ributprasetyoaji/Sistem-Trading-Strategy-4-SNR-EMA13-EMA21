@@ -20,19 +20,19 @@ def _journal_view(journal, account, positions):
         con=journal._connect()
         if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING'").fetchone()[0]:
             raise ValueError('MANAJEMEN_BELUM_TERREKONSILIASI')
-        rows=con.execute('SELECT signal,symbol,state,ticket FROM intents').fetchall()
-        observed={p['ticket']:(p['symbol'].upper(),p['magic']) for p in positions}
+        rows=con.execute('SELECT signal,symbol,state,ticket,position_id FROM intents').fetchall()
+        observed={p['ticket']:(p['symbol'].upper(),p['magic'],p['identifier']) for p in positions}
         known=set();owned=[];used=set()
-        for signal,sym,state,ticket in rows:
+        for signal,sym,state,ticket,position_id in rows:
             if not isinstance(signal,str) or not signal or not isinstance(sym,str) or not sym or state not in ('RESERVED','ATTEMPTED','OPEN','CLOSED','REJECTED'):
                 raise ValueError('JOURNAL_INVALID')
             used.add(signal)
             if state in ('RESERVED','ATTEMPTED'):raise ValueError('ORDER_BELUM_TERREKONSILIASI')
             if state=='OPEN':
-                if type(ticket) is not int or observed.get(ticket)!=(sym,journal.identity[2]):
+                if type(ticket) is not int or observed.get(ticket)!=(sym,journal.identity[2],position_id):
                     raise ValueError('POSISI_S4_BELUM_TERREKONSILIASI')
                 known.add(ticket);owned.append({'symbol':sym,'ticket':ticket})
-        if any(magic==journal.identity[2] and ticket not in known for ticket,(_,magic) in observed.items()):
+        if any(magic==journal.identity[2] and ticket not in known for ticket,(_,magic,_) in observed.items()):
             raise ValueError('MAGIC_ATAU_POSISI_TIDAK_DIKENAL')
         return owned,used
     finally:

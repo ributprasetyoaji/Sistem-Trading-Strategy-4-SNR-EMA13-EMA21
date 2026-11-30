@@ -1,3 +1,5 @@
+> **Pembaruan WIP:** adapter shadow eksperimental opsional kini terhubung ke loop engine, default OFF. Shadow hanya membaca broker dan `order_check` tanpa order, tetapi menulis baseline/latch ke ledger lokal terpisah `data/s4_shadow_daily.sqlite`. Journal schema 3 belum mendukung migrasi aman schema 1/2. Rekonsiliasi close history baru diuji stub; PENDING/timeout, fill tanpa SL, ownership eksternal, multiproses dan account-switch race belum selesai. Gateway/manager tetap hard-interlocked OFF. BAT masih mengambil `main` v4.76, bukan branch WIP. Lihat `AUDIT_KENDALA_ENTRY_MT5_DEMO.md` dan `UJI_MT5_DEMO_SETELAH_RILIS.md`.
+
 # S4 — Tahap integrasi dan uji broker palsu
 
 ## Status penting
@@ -57,7 +59,7 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 
 ## Siklus terpadu MT5 demo secara shadow
 
-`python/cc_s4_mt5_shadow_cycle.py` menghubungkan snapshot demo, journal WIP, ledger, lot draft, jadwal, pembacaan H1/M5/M1, evaluator S4, seleksi kandidat dan `order_check` dalam satu siklus **tanpa order**. Pengujian menggunakan API MT5 palsu dan data sintetis. Sinyal yang lolos masih bukan izin entry; `entry_enabled=False`, `order_sent=False` dan `allow_live=False`. Siklus belum dipanggil command center dan tidak mengelola posisi, trailing atau close news. Ledger dalam siklus dapat menulis baseline/latch; snapshot MT5 tidak atomik, dan ownership journal masih berbasis uji, bukan bukti broker. Belum diuji terminal Windows atau akun demo pengguna.
+`python/cc_s4_mt5_shadow_cycle.py` menghubungkan snapshot demo, journal WIP, ledger, lot draft, jadwal, pembacaan H1/M5/M1, evaluator S4, seleksi kandidat dan `order_check` dalam satu siklus **tanpa order**. Pengujian menggunakan API MT5 palsu dan data sintetis. Sinyal yang lolos masih bukan izin entry; `entry_enabled=False`, `order_sent=False` dan `allow_live=False`. Adapter WIP opsional memanggil siklus dari command center, tetapi tidak mengelola posisi, trailing atau close news. Ledger dalam siklus dapat menulis baseline/latch; snapshot MT5 tidak atomik, dan ownership journal masih berbasis uji, bukan bukti broker. Belum diuji terminal Windows atau akun demo pengguna.
 
 ## Pemeriksaan calon order MT5 demo tanpa mengirim
 
@@ -72,7 +74,7 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 
 ## Persiapan identitas posisi dan deduplikasi order demo
 
-- Pembaca snapshot MT5 eksperimental membaca seluruh posisi akun demo hedging tanpa memfilter posisi manual dan menolak ketika snapshot tidak tersedia atau identitas akun berubah saat pembacaan. Pembaca tidak mengirim order dan tidak terhubung ke engine. Pembacaan beberapa panggilan MT5 **tidak atomik**.
+- Pembaca snapshot MT5 eksperimental membaca seluruh posisi akun demo hedging tanpa memfilter posisi manual dan menolak ketika snapshot tidak tersedia atau identitas akun berubah saat pembacaan. Pembaca tidak mengirim order dan dipakai adapter shadow opsional WIP. Pembacaan beberapa panggilan MT5 **tidak atomik**.
 - Journal SQLite eksperimental mengikat identitas satu akun/magic, mencatat reservasi sinyal, memblokir sinyal ganda, pair yang sudah punya posisi, lebih dari dua slot S4, dan reservasi/percobaan yang statusnya belum pasti setelah restart. Pengujian race menunjukkan dua penulis bersamaan hanya menghasilkan satu reservasi. Konfirmasi posisi saat ini hanya helper **FAKE**, bukan bukti broker.
 - Belum ada pemulihan/reconciliation broker untuk order yang hasilnya tidak pasti, atau pemeriksaan integritas jika file diganti. Journal dan snapshot belum mengizinkan transaksi dan tidak menjamin keamanan live atau demo.
 
@@ -86,7 +88,7 @@ Akun dan seluruh posisi berikut adalah fiktif:
 4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
 5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
 
-Pengujian lengkap terakhir: **622 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+Pengujian lengkap sebelumnya: **622 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
 
 ## Masih wajib sebelum otomatis bisa diaktifkan
 
@@ -98,3 +100,7 @@ Pengujian lengkap terakhir: **622 passed, 2 skipped**. Ini mencakup unit test, U
 6. Integrasikan event Telegram dan semua tampilan status secara jujur; uji kehilangan koneksi, timeout order, restart, posisi manual dan perubahan akun dengan broker palsu, lalu uji MT5 akun demo setelah pengguna siap.
 
 Hasil backtest sebelumnya menggunakan news fiktif, data publik M1 serta asumsi terbatas. Itu bukan bukti seluruh aturan bekerja dan bukan jaminan profit. Perlu data broker, kalender news dan weekend yang benar untuk uji menyeluruh.
+
+## Hasil pengujian WIP terbaru
+
+Setelah perubahan identifier posisi, rekonsiliasi eksperimental dan adapter shadow: **643 passed, 2 skipped**, termasuk uji Qt offscreen dengan API palsu. `compileall` dan `git diff --check` lulus. Ini bukan pengujian MT5/Windows/broker sungguhan.

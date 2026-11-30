@@ -9,7 +9,7 @@ class Fake:
     ACCOUNT_TRADE_MODE_DEMO=0;ACCOUNT_MARGIN_MODE_RETAIL_HEDGING=2
     def __init__(self):
         self.term=N(connected=True);self.acc=N(login=123,server='Demo',currency='USD',equity=278.0,trade_mode=0,margin_mode=2)
-        self.pos=[N(ticket=1,symbol='XAUUSDm',magic=0),N(ticket=2,symbol='USTEC',magic=99)]
+        self.pos=[N(ticket=1,identifier=1,symbol='XAUUSDm',magic=0),N(ticket=2,identifier=2,symbol='USTEC',magic=99)]
     def terminal_info(self):return self.term
     def account_info(self):return self.acc
     def positions_get(self):return self.pos
@@ -18,13 +18,13 @@ class Fake:
 def test_snapshot_includes_all_positions_without_magic_filter():
     result=read_demo_snapshot(Fake())
     assert result['ok'] and not result['allow_live'] and len(result['positions'])==2
-    assert result['positions'][0]=={'ticket':1,'symbol':'XAUUSDm','magic':0}
+    assert result['positions'][0]=={'ticket':1,'symbol':'XAUUSDm','magic':0,'identifier':1}
 
 @pytest.mark.parametrize('field,value', [('trade_mode',2),('trade_mode',False),('margin_mode',0),('currency','EUR'),('equity',0),('equity',float('nan')),('login',False),('server','')])
 def test_invalid_account_or_live_not_allowed(field,value):
     m=Fake();setattr(m.acc,field,value);assert not read_demo_snapshot(m)['ok']
 
-@pytest.mark.parametrize('positions',[None,[N(ticket=1,symbol='X',magic=None)],[N(ticket=1,symbol='X',magic=0),N(ticket=1,symbol='Y',magic=0)]])
+@pytest.mark.parametrize('positions',[None,[N(ticket=1,identifier=1,symbol='X',magic=None)],[N(ticket=1,identifier=1,symbol='X',magic=0),N(ticket=1,identifier=1,symbol='Y',magic=0)]])
 def test_unavailable_invalid_or_duplicated_positions_never_empty(positions):
     m=Fake();m.pos=positions;assert not read_demo_snapshot(m)['ok']
 

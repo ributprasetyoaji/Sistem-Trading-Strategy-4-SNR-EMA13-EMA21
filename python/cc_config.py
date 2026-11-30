@@ -112,6 +112,10 @@ DEFAULTS = {
     "bars_m1": 120,
     "scan_interval_sec": 5.0,
     "rates_refresh_sec": 15.0,         # S2: scan berat tiap 15 dtk (entry M5-close jangan telat 60 dtk)
+    # WIP: analisa baca-saja; tidak mengaktifkan atau mengirim order.
+    "s4_shadow_enabled": False,
+    "s4_shadow_magic": 0,
+    "s4_shadow_pairs": {},
     # ---- MODE DEMO (hanya jalan kalau MT5 tidak tersedia -> SIMULASI) ----
     "sim_start_balance": 10000.0,
     "sim_account_currency": "USD",

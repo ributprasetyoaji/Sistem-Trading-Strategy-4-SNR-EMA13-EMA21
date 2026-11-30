@@ -184,6 +184,8 @@ class CommandCenter:
         self.telegram = Telegram()
         self.schedule = ScheduleStore()  # hanya menyimpan; trading belum aktif
         self.lot_draft = LotDraftStore()  # bukan lot aktif, tidak dipakai order
+        self.s4_shadow_status = {"phase":"OFF", "reason":"SHADOW_NONAKTIF", "entry_enabled":False, "exit_enabled":False}
+        self._s4_shadow_last = 0.0
         self._last_mt5_try = 0.0
         self._last_close_ts = 0.0
         self._rate_ts = 0.0
@@ -826,6 +828,28 @@ class CommandCenter:
             self._scan_allfail = 0
             self._scan_last_ok = time.time()
 
+    def _s4_shadow_step(self, now):
+        """WIP: opsional baca-saja, tidak menyentuh jalur order/SL/close."""
+        if self.cfg.get("s4_shadow_enabled") is not True:
+            self.s4_shadow_status={"phase":"OFF","reason":"SHADOW_NONAKTIF","entry_enabled":False,"exit_enabled":False}
+            self._s4_shadow_last=0.0
+            return
+        if now - self._s4_shadow_last < 15:
+            return
+        self._s4_shadow_last = now
+        try:
+            import cc_broker
+            from cc_s4_engine_shadow import run_shadow
+            broker=self.broker
+            if broker is None or getattr(broker,"kind",None)!="MT5" or not hasattr(broker,"_ipc") or cc_broker.mt5 is None:
+                self.s4_shadow_status={"phase":"BLOCKED","reason":"MT5_DEMO_TIDAK_TERHUBUNG","entry_enabled":False,"exit_enabled":False}
+                return
+            # Serialize with existing MT5Broker IPC calls; no broker mutation.
+            with broker._ipc:
+                self.s4_shadow_status=run_shadow(self,cc_broker.mt5,now)
+        except Exception:
+            self.s4_shadow_status={"phase":"BLOCKED","reason":"SHADOW_GAGAL_TERTUTUP","entry_enabled":False,"exit_enabled":False}
+
     # ------------------------------------------------------------ eksekusi ---
     def account_usd_rate(self):
         cur = self.broker.account().get("currency", "USD")
@@ -1071,6 +1095,7 @@ class CommandCenter:
             "version": CC_VERSION,
             "strategy_id": "S4",
             "strategy_empty": True,
+            "s4_shadow": dict(self.s4_shadow_status),
             "terminal": (getattr(b, "kind", "MT5")
                      if (b and not b.is_sim) else "SIM"),
         "mode": "SIMULASI" if (b and b.is_sim) else "LIVE",
@@ -1262,6 +1287,7 @@ class CommandCenter:
                     realized=_real_now,
                     balance=float(acc.get("balance", 0.0)))
                 self._try_upgrade_live()
+                self._s4_shadow_step(time.time())
                 # Tidak mengirim order atau menutup posisi secara otomatis.
                 # daily tetap dihitung sebagai informasi dashboard saja.
 

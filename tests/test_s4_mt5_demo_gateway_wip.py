@@ -62,7 +62,7 @@ def test_real_account_disconnected_unconfirmed_news_all_block_before_sending(tmp
     assert not ExperimentalDemoGateway(m,enabled=True).submit(**a)['ok'] and m.sent==0
 
 def test_manual_same_pair_and_daily_loss_block_before_sending(tmp_path):
-    m,a=inputs(tmp_path);m.positions=[N(ticket=1,symbol='XAUUSD',magic=0)]
+    m,a=inputs(tmp_path);m.positions=[N(ticket=1,identifier=1,symbol='XAUUSD',magic=0)]
     assert not ExperimentalDemoGateway(m,enabled=True).submit(**a)['ok'] and m.sent==0
     m.positions=[];a['ledger'].check(server='Demo',login='123',currency='USD',equity=277.78,now=a['now']-1,connected=True)
     m.account.equity=232.78

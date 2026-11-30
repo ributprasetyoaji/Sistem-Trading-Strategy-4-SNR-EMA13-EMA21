@@ -6,7 +6,7 @@ from cc_s4_demo_order_journal import DemoJournal
 
 
 def make(tmp_path):return DemoJournal.bootstrap_new(tmp_path/'journal.sqlite','DemoServer','12345',8455001)
-def p(ticket,symbol,magic=8455001):return {'ticket':ticket,'symbol':symbol,'magic':magic}
+def p(ticket,symbol,magic=8455001):return {'ticket':ticket,'symbol':symbol,'magic':magic,'identifier':ticket}
 def open_fake(j,signal,symbol,ticket,positions):
     assert j.reserve(signal,symbol,positions)['ok']
     assert j.mark_attempted(signal)['ok']
@@ -137,3 +137,33 @@ def test_emergency_close_other_ticket_while_one_close_uncertain(tmp_path):
     second=j.begin_management('s2',2,'CLOSE',pos);assert second['ok']
     assert j.confirm_management_fake(second['action_id'],[p(1,'XAUUSD')])['ok']
     assert j.reserve('other','GBPUSD',[p(1,'XAUUSD')])['reason']=='MANAJEMEN_BELUM_TERREKONSILIASI'
+
+
+def test_position_identifier_mismatch_or_reticket_never_confirms_close(tmp_path):
+    j=make(tmp_path);pos=open_fake(j,'s','XAUUSD',1,[])
+    changed=[dict(pos[0],identifier=7)]
+    assert not j.reserve('next','EURUSD',changed)['ok']
+    assert not j.begin_management('s',1,'CLOSE',changed)['ok']
+    action=j.begin_management('s',1,'CLOSE',pos);assert action['ok']
+    reticketed=[dict(pos[0],ticket=2)]
+    assert not j.confirm_management_fake(action['action_id'],reticketed)['ok']
+    assert not j.reserve('next','EURUSD',reticketed)['ok']
+
+
+@pytest.mark.parametrize('version',[1,2])
+def test_older_journal_version_blocked_without_reset(tmp_path,version):
+    import sqlite3
+    j=make(tmp_path);path=tmp_path/'journal.sqlite'
+    with sqlite3.connect(path) as con:
+        con.execute('INSERT INTO intents(signal,symbol,state) VALUES (?,?,?)',('saved','XAUUSD','RESERVED'))
+        con.execute('UPDATE meta SET version=?',(version,))
+    assert not j.reserve('new','EURUSD',[])['ok']
+    with sqlite3.connect(path) as con:
+        assert con.execute('SELECT version FROM meta').fetchone()==(version,)
+        assert con.execute('SELECT signal FROM intents').fetchall()==[('saved',)]
+
+
+def test_invalid_open_volume_fails_closed(tmp_path):
+    j=make(tmp_path);assert j.reserve('s','XAUUSD',[])['ok'];assert j.mark_attempted('s')['ok']
+    assert not j.confirm_open_demo_checked('s',1,[p(1,'XAUUSD')],position_id=1,open_volume='broken')['ok']
+    assert j.reserve('new','EURUSD',[])['reason']=='ORDER_BELUM_TERREKONSILIASI'

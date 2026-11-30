@@ -45,7 +45,7 @@ def test_unconfirmed_news_and_missing_lot_block(tmp_path):
     o=inspect_shadow_cycle(m,**a);assert o['blocked']['XAUUSD']=='LOT_DRAFT_BELUM_DIISI'
 
 def test_existing_manual_position_blocks_same_symbol(tmp_path):
-    m,a=setup(tmp_path);m.positions=[N(ticket=12,symbol='XAUUSD',magic=0)]
+    m,a=setup(tmp_path);m.positions=[N(ticket=12,identifier=12,symbol='XAUUSD',magic=0)]
     o=inspect_shadow_cycle(m,**a);assert not o['candidates'] and not m.requests
 
 def test_daily_limit_latch_blocks_even_if_equity_recovers(tmp_path):

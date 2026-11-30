@@ -119,7 +119,7 @@ class ExperimentalDemoGateway:
                 if not risk_at_sl.is_finite() or risk_at_sl>=0 or -risk_at_sl+cost>initial_stop_budget(fresh['account']['currency']):
                     raise ValueError('RISIKO_SL_SESUDAH_FILL_TIDAK_TERVERIFIKASI')
                 # Caller validates deal/volume/SL before recording ownership.
-                confirmed=journal.confirm_open_demo_checked(candidate['signal_id'],ticket,now_snap['positions'])
+                confirmed=journal.confirm_open_demo_checked(candidate['signal_id'],ticket,now_snap['positions'],position_id=position_id,open_volume=req['volume'])
                 if not confirmed['ok']:raise ValueError('JOURNAL_BELUM_TERVERIFIKASI')
                 out.update(ok=True,reason='ORDER_DEMO_TERVERIFIKASI_TERBATAS',ticket=ticket,symbol=sym,sl=p.sl)
         except ValueError as e:

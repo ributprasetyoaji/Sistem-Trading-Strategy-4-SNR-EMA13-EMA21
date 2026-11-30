@@ -42,9 +42,9 @@ def test_runtime_defaults_off_and_does_not_mutate(tmp_path):
 def test_uncertain_ticket_does_not_prevent_news_close_other_known_ticket(tmp_path):
     from types import SimpleNamespace as N
     _,a=inputs(tmp_path);m=ManagedStub();j=a['journal'];magic=8455001
-    first={'ticket':42,'symbol':'XAUUSD','magic':magic};second={'ticket':43,'symbol':'EURUSD','magic':magic}
-    assert j.reserve('s1','XAUUSD',[])['ok'];assert j.mark_attempted('s1')['ok'];assert j.confirm_open_fake('s1',42,[first])['ok']
-    assert j.reserve('s2','EURUSD',[first])['ok'];assert j.mark_attempted('s2')['ok'];assert j.confirm_open_fake('s2',43,[first,second])['ok']
+    first={'ticket':42,'symbol':'XAUUSD','magic':magic,'identifier':99};second={'ticket':43,'symbol':'EURUSD','magic':magic,'identifier':100}
+    assert j.reserve('s1','XAUUSD',[])['ok'];assert j.mark_attempted('s1')['ok'];assert j.confirm_open_demo_checked('s1',42,[first],position_id=99,open_volume='0.01')['ok']
+    assert j.reserve('s2','EURUSD',[first])['ok'];assert j.mark_attempted('s2')['ok'];assert j.confirm_open_demo_checked('s2',43,[first,second],position_id=100,open_volume='0.01')['ok']
     a['pairs'].append({'canonical':'EURUSD','symbol':'EURUSD','enabled':False,'currencies':['USD'],'cost_estimate':'0.07'})
     a['schedule_snapshot']['data']['weekend'].append({'symbol':'EURUSD','always_open':True,'close_day':0,'close_time':'00:00','open_day':0,'open_time':'00:00'})
     news(a)

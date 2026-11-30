@@ -45,7 +45,7 @@ def test_wrong_mode_disconnected_bad_lot_stale_or_unknown_spec_block(change):
     m=Demo();change(m);assert not run(m)['ok'] and not m.requests
 
 def test_existing_position_pending_order_and_unknown_snapshots_block():
-    m=Demo();m.positions=[N(ticket=10,symbol='XAUUSD',magic=0)]
+    m=Demo();m.positions=[N(ticket=10,identifier=10,symbol='XAUUSD',magic=0)]
     assert not run(m)['ok'] and not m.requests
     m=Demo();m.orders=[N(symbol='xauusd')];assert not run(m)['ok'] and not m.requests
     m=Demo();m.orders_get=lambda:None;assert not run(m)['ok'] and not m.requests
