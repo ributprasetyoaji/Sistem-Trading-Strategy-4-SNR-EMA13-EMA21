@@ -35,7 +35,7 @@ def make_server(monitor,port=8082):
         def do_GET(self):
             u=urlsplit(self.path)
             if u.path=='/api/status':
-                try:self.send_json(200,monitor.status())
+                try:self.send_json(200,monitor.latest() if monitor._worker else monitor.status())
                 except Exception:self.send_json(503,{'error':'Data monitor tidak tersedia'})
             elif u.path=='/api/chart':
                 q=parse_qs(u.query)
@@ -51,7 +51,8 @@ def make_server(monitor,port=8082):
 def main():
     monitor=Monitor(path=terminal_path())
     server=make_server(monitor)
-    print('S4 MONITOR ONLY: MT5 baca-saja. Entry, close, SL, filter OFF.',flush=True)
+    monitor.start_background()
+    print('S4: filter konfigurasi berjalan; strategi entry dan semua perintah order tetap OFF.',flush=True)
     print('Proses ini tidak mematikan EA atau program lain.',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

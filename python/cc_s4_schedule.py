@@ -1,4 +1,4 @@
-"""Jadwal lokal S4. Penyimpanan saja; tidak mengaktifkan trading."""
+"""Konfigurasi dan evaluator filter WIB S4. Tidak membuka atau menutup posisi."""
 from datetime import datetime, timedelta, timezone
 import copy
 import json
@@ -76,32 +76,34 @@ class ScheduleStore:
     """Pembaruan atomik, memakai revisi agar tidak menimpa perubahan lain."""
     def __init__(self,path='data/s4_schedule.json'):
         self.path=path;self.lock=threading.RLock();self.revision=0
-        self.data=copy.deepcopy(EMPTY);self.error=False
+        self.data=copy.deepcopy(EMPTY);self.error=False;self.news_confirmed=False
         try:
             with open(path,encoding='utf-8') as f: obj=json.load(f)
-            if not isinstance(obj,dict) or set(obj)!={'revision','data'} or isinstance(obj['revision'],bool) or not isinstance(obj['revision'],int) or obj['revision']<0:
+            if not isinstance(obj,dict) or set(obj) not in ({'revision','data'},{'revision','data','news_confirmed'}) or type(obj.get('news_confirmed',False)) is not bool or isinstance(obj['revision'],bool) or not isinstance(obj['revision'],int) or obj['revision']<0:
                 raise ValueError('File tidak valid')
-            self.data=validate(obj['data']);self.revision=obj['revision']
+            self.data=validate(obj['data']);self.revision=obj['revision'];self.news_confirmed=obj.get('news_confirmed',False)
         except FileNotFoundError:pass
         except (OSError,ValueError,TypeError,KeyError):self.error=True
     def snapshot(self):
-        with self.lock:return {'revision':self.revision,'data':copy.deepcopy(self.data),'error':self.error,'trading_active':False}
-    def save(self,data,revision):
+        with self.lock:return {'revision':self.revision,'data':copy.deepcopy(self.data),'error':self.error,'trading_active':False,'news_confirmed':self.news_confirmed}
+    def save(self,data,revision,news_confirmed=None):
         with self.lock:
             if self.error:raise ValueError('File jadwal rusak; tidak ditimpa')
+            if news_confirmed is None:news_confirmed=self.news_confirmed
+            if type(news_confirmed) is not bool:raise ValueError('Konfirmasi kalender tidak valid')
             if isinstance(revision,bool) or not isinstance(revision,int) or revision!=self.revision:raise ValueError('Jadwal berubah; muat ulang')
             clean=validate(data);rev=self.revision+1
             parent=os.path.dirname(os.path.abspath(self.path));os.makedirs(parent,exist_ok=True);tmp=None
             try:
                 with tempfile.NamedTemporaryFile('w',dir=parent,encoding='utf-8',prefix='.jadwal_',delete=False) as f:
-                    tmp=f.name;json.dump({'revision':rev,'data':clean},f,ensure_ascii=False,allow_nan=False)
+                    tmp=f.name;json.dump({'revision':rev,'data':clean,'news_confirmed':news_confirmed},f,ensure_ascii=False,allow_nan=False)
                     f.flush();os.fsync(f.fileno())
                 os.replace(tmp,self.path);tmp=None
             finally:
                 if tmp:
                     try:os.unlink(tmp)
                     except OSError:pass
-            self.data=clean;self.revision=rev
+            self.data=clean;self.revision=rev;self.news_confirmed=news_confirmed
             return self.snapshot()
 
 
@@ -161,3 +163,70 @@ class DashboardDraft:
                     except OSError:pass
             self.data=clean
             return self.snapshot()
+
+
+def evaluate_pair_controls(*, symbol, settings, schedule, now, symbol_info):
+    """Evaluate current settings; never authorize trading or mutate MT5.
+
+    News mapping is limited to broker currency_base / currency_profit metadata;
+    both must exist. Calendar completeness must be expressly confirmed by user.
+    News close is only an intent; no ownership or actual close is implemented.
+    """
+    from decimal import Decimal, InvalidOperation
+    import math
+    out={'config_ready':False,'reason':'DATA_TIDAK_VALID','news':'BELUM_SIAP',
+         'weekend':'BELUM_SIAP','news_close_intent':False,'order_allowed':False}
+    try:
+        if isinstance(now,bool) or not math.isfinite(float(now)) or float(now)<=0:raise ValueError('WAKTU_INVALID')
+        now=float(now)
+        if not isinstance(symbol,str) or not SYMBOL.fullmatch(symbol):raise ValueError('SYMBOL_INVALID')
+        if not isinstance(settings,dict) or settings.get('error'):raise ValueError('KONFIGURASI_INVALID')
+        cfg=settings.get('data')
+        if not isinstance(cfg,dict):raise ValueError('KONFIGURASI_INVALID')
+        if cfg.get('power') is not True:raise ValueError('SISTEM_OFF')
+        row=cfg.get('pairs',{}).get(symbol.upper())
+        if not isinstance(row,dict) or row.get('enabled') is not True:raise ValueError('PAIR_OFF')
+        lot=row.get('lot')
+        try:v=Decimal(lot)
+        except (InvalidOperation,TypeError):raise ValueError('LOT_BELUM_DIISI')
+        if not v.is_finite() or v<=0:raise ValueError('LOT_INVALID')
+        try:
+            minimum=Decimal(str(symbol_info.volume_min));maximum=Decimal(str(symbol_info.volume_max));step=Decimal(str(symbol_info.volume_step))
+            if not all(x.is_finite() and x>0 for x in (minimum,maximum,step)) or maximum<minimum:raise ValueError('SPESIFIKASI_LOT_TIDAK_TERSEDIA')
+            if v<minimum or v>maximum or (v-minimum)%step!=0:raise ValueError('LOT_TIDAK_SESUAI_BROKER')
+        except (AttributeError,InvalidOperation,TypeError):raise ValueError('SPESIFIKASI_LOT_TIDAK_TERSEDIA')
+        if not isinstance(schedule,dict) or schedule.get('error') is not False:raise ValueError('JADWAL_TIDAK_TERSEDIA')
+        data=validate(schedule['data'])
+        n=data['news'];dt=datetime.fromtimestamp(now,WIB)
+        if schedule.get('news_confirmed') is not True or not n['start'] or not n['end']:
+            raise ValueError('KALENDER_NEWS_BELUM_DIKONFIRMASI')
+        start=datetime.strptime(n['start'],'%Y-%m-%d').replace(tzinfo=WIB).timestamp()
+        end=(datetime.strptime(n['end'],'%Y-%m-%d')+timedelta(days=1)).replace(tzinfo=WIB).timestamp()
+        if start>now-1800 or end<now+3600:raise ValueError('CAKUPAN_NEWS_KURANG')
+        try: currencies={str(symbol_info.currency_base).upper(),str(symbol_info.currency_profit).upper()}
+        except AttributeError:raise ValueError('MATA_UANG_PAIR_TIDAK_TERSEDIA')
+        if any(not CURRENCY.fullmatch(c) for c in currencies):raise ValueError('MATA_UANG_PAIR_TIDAK_TERSEDIA')
+        relevant=[]
+        for ev in n['events']:
+            t=datetime.strptime(ev['date']+' '+ev['time'],'%Y-%m-%d %H:%M').replace(tzinfo=WIB).timestamp()
+            if ev['currency'] in currencies:relevant.append(t)
+        out['news']='BLOKIR' if any(t-3600<=now<t+1800 for t in relevant) else 'JELAS'
+        out['news_close_intent']=any(t-1800<=now<t+1800 for t in relevant)
+        rows=[r for r in data['weekend'] if r['symbol'].upper()==symbol.upper()]
+        if len(rows)!=1:raise ValueError('JADWAL_WEEKEND_PAIR_BELUM_DIISI')
+        weekend=rows[0]
+        if weekend['always_open']:out['weekend']='24/7'
+        else:
+            def seconds(day,clock):return day*86400+int(clock[:2])*3600+int(clock[3:])*60
+            close=seconds(weekend['close_day'],weekend['close_time'])
+            opened=seconds(weekend['open_day'],weekend['open_time'])
+            cur=dt.weekday()*86400+dt.hour*3600+dt.minute*60+dt.second+dt.microsecond/1e6
+            week=7*86400;begin=(close-7200)%week
+            blocked=(cur-begin)%week<(opened-begin)%week
+            out['weekend']='BLOKIR' if blocked else 'JELAS'
+        if out['news']=='BLOKIR':raise ValueError('NEWS_BLOKIR')
+        if out['weekend']=='BLOKIR':raise ValueError('WEEKEND_BLOKIR')
+        out.update(config_ready=True,reason='FILTER_LULUS_TANPA_STRATEGI',lot=str(v))
+    except (ValueError,TypeError,KeyError,OverflowError,OSError) as e:
+        out['reason']=str(e) if isinstance(e,ValueError) else 'DATA_TIDAK_VALID'
+    return out

@@ -6,6 +6,8 @@ No simulation fallback. IPC calls are serialized, failures are not empty data.
 import math
 import threading
 import time
+import os
+from cc_s4_schedule import DashboardDraft, ScheduleStore, evaluate_pair_controls
 from datetime import datetime, timezone
 
 try:
@@ -19,11 +21,16 @@ TF = {'M1':'TIMEFRAME_M1','M5':'TIMEFRAME_M5','M15':'TIMEFRAME_M15',
 
 
 class Monitor:
-    def __init__(self, api=MT5, path=None):
+    def __init__(self, api=MT5, path=None, data_dir=None):
         self.api, self.path = api, path
+        self.data_dir = data_dir or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
         self.lock = threading.RLock()
         self.started=time.time()
         self.initialized=False
+        self._stop=threading.Event()
+        self._worker=None
+        self._latest_lock=threading.Lock()
+        self._latest=None
 
     def _connected(self):
         if self.api is None:
@@ -42,11 +49,11 @@ class Monitor:
     def status(self):
         with self.lock:
             now=time.time()
-            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.79-draft',
+            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.80-filter',
                  'ts':time.strftime('%Y-%m-%d %H:%M:%S'), 'ts_epoch':now,
                  'ts_wib':time.strftime('%Y-%m-%d %H:%M:%S',time.gmtime(now+25200)),
                  'terminal':'MT5','mode':'OFFLINE','connected':False,'risk':{'trade_on':False},
-                 'modules':{},'metrics':{},'account':{},'positions':[], 'scanner':[],
+                 'modules':{'news':True},'metrics':{},'account':{},'positions':[], 'scanner':[],
                  'positions_available':False,'account_available':False,'uptime_min':int((now-self.started)/60)}
             try:
                 a=self._connected(); positions=self.api.positions_get()
@@ -61,6 +68,11 @@ class Monitor:
                         'type':'BUY' if p.type==getattr(self.api,'POSITION_TYPE_BUY',0) else 'SELL',
                         'lot':p.volume,'entry':p.price_open,'sl':p.sl,'tp':p.tp,
                         'price':p.price_current,'pl':p.profit,'trailing':False})
+                # Read current saved settings on every cycle; never return credentials.
+                conf=DashboardDraft(os.path.join(self.data_dir,'dashboard_draft.json'))
+                try: settings={'error':False,'data':conf.snapshot()}
+                except ValueError:settings={'error':True,'data':{}}
+                schedule=ScheduleStore(os.path.join(self.data_dir,'s4_schedule.json')).snapshot()
                 symbols=self.api.symbols_get()
                 quotes=[]
                 if symbols is not None:
@@ -74,13 +86,21 @@ class Monitor:
                         if bid is None or not math.isfinite(float(bid)) or bid<=0:continue
                         tick_time=getattr(tick,'time',0)
                         fresh=isinstance(tick_time,(int,float)) and 0 <= now-tick_time <= 120
+                        try: info=self.api.symbol_info(name)
+                        except Exception: info=None
+                        control=evaluate_pair_controls(symbol=name,settings=settings,schedule=schedule,now=now,symbol_info=info)
+                        config=settings.get('data',{}).get('pairs',{}).get(name.upper(),{})
                         quotes.append({'symbol':name,'price':float(bid),'digits':int(item.digits),
                             'spread':getattr(item,'spread',0),'regime':'-','signal':'-','score':0,
-                            'trend_pct':0,'status':'MONITOR' if fresh else 'DATA LAMA','sw':False,'lot':0})
+                            'trend_pct':0,'status':'MONITOR' if fresh else 'DATA LAMA',
+                            'sw':bool(config.get('enabled',False)),'lot':config.get('lot',''), 'controls':control})
                 final=self.api.account_info()
                 if final is None or (final.login,final.server)!=(a.login,a.server):
                     raise RuntimeError('Akun MT5 berubah saat pembacaan')
-                out.update(scanner=quotes,connected=True,mode='DEMO' if getattr(a,'trade_mode',None)==getattr(self.api,'ACCOUNT_TRADE_MODE_DEMO',0) else 'LIVE',
+                out.update(scanner=quotes,controls_status={'running':True,'power':settings.get('data',{}).get('power',False),
+                    'configuration_error':settings.get('error',True),'schedule_error':schedule.get('error',True),
+                    'news_confirmed':schedule.get('news_confirmed',False),'entry_implemented':False,
+                    'news_close_implemented':False},connected=True,mode='DEMO' if getattr(a,'trade_mode',None)==getattr(self.api,'ACCOUNT_TRADE_MODE_DEMO',0) else 'LIVE',
                     account_available=True,positions_available=True,positions=rows,
                     account={'login':str(a.login),'server':a.server,'currency':a.currency,'name':getattr(a,'name',''),
                              'leverage':getattr(a,'leverage',0)},
@@ -91,6 +111,30 @@ class Monitor:
                 # No stale/empty data may be represented as live account data.
                 out['monitor_error']=str(e) if isinstance(e,RuntimeError) else 'Pembacaan MT5 gagal'
             return out
+
+    def start_background(self, interval=2.0):
+        """Keep monitoring/filter evaluation running even without a UI client."""
+        if self._worker is not None:return
+        def run():
+            while not self._stop.is_set():
+                try:
+                    snap=self.status()
+                    with self._latest_lock:self._latest=snap
+                except Exception:
+                    pass
+                self._stop.wait(interval)
+        self._worker=threading.Thread(target=run,name='MT5-monitor',daemon=True)
+        self._worker.start()
+
+    def latest(self):
+        with self._latest_lock:snap=self._latest
+        if snap is None:return self.status()
+        if time.time()-snap.get('ts_epoch',0)>10:
+            out=dict(snap);out.update(engine_stale=True,connected=False,account_available=False,
+                                      positions_available=False,positions=[],scanner=[],metrics={},account={})
+            out['monitor_error']='Monitor tidak merespons; data lama tidak digunakan'
+            return out
+        return snap
 
     def chart(self,sym,tf,n):
         with self.lock:
@@ -110,6 +154,8 @@ class Monitor:
                 return {'ok':False,'error':'Data MT5 belum tersedia'}
 
     def close(self):
+        self._stop.set()
+        if self._worker is not None and self._worker is not threading.current_thread():self._worker.join(timeout=5)
         with self.lock:
             if self.api is not None and self.initialized:
                 self.api.shutdown()

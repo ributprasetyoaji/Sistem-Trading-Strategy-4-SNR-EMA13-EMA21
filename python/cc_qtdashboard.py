@@ -29,7 +29,7 @@ try:
                                    QTableWidget, QTableWidgetItem, QTextEdit,
                                    QHeaderView, QPushButton, QLineEdit,
                                    QInputDialog, QComboBox, QDialog, QMenu, QWidgetAction,
-                                   QScrollArea, QMessageBox,
+                                   QScrollArea, QMessageBox, QCheckBox,
                                    QGraphicsDropShadowEffect)
 except ImportError:  # pragma: no cover
     print("PySide6 belum terpasang. Jalankan: pip install PySide6-Essentials")
@@ -1681,7 +1681,7 @@ class Dash(QWidget):
         self._build()
         for control in (self.btn_settings, self.btn_news, self.btn_weekend, self.btn_halt):
             control.setEnabled(True)
-            control.setToolTip("DRAFT lokal saja — tidak mengaktifkan trading")
+            control.setToolTip("Kontrol sistem; strategi dan order masih belum tersedia")
         self._refresh_draft_power()
         self.thr = threading.Thread(target=self._poll_loop, daemon=True)
         self.thr.start()
@@ -1855,9 +1855,9 @@ class Dash(QWidget):
             panel=QWidget(); panel.setFixedWidth(345)
             lay=QVBoxLayout(panel);lay.setContentsMargins(14,10,14,10);lay.setSpacing(6)
             _popup_heading(lay, "news" if kind == "news" else "calendar", label, subtitle, False)
-            warning=_popup_text("PENYIMPANAN DRAFT • FILTER BELUM AKTIF", 8, AMBER, True)
+            warning=_popup_text("FILTER JADWAL DIEVALUASI • ENTRY BELUM ADA", 8, AMBER, True)
             warning.setWordWrap(True);lay.addWidget(warning)
-            desc=_popup_text("Isi manual dalam WIB. Data belum digunakan untuk order atau penutupan posisi.", 8, TX)
+            desc=_popup_text("Isi manual WIB. Filter dihitung; tidak ada order atau penutupan posisi otomatis.", 8, TX)
             desc.setWordWrap(True);lay.addWidget(desc)
             edit=QPushButton("ISI / LIHAT JADWAL");edit.setObjectName("topmenu");lay.addWidget(edit)
             menu=popup(b,panel)
@@ -2079,7 +2079,7 @@ class Dash(QWidget):
         lotrow.addWidget(lb_lm)
         self.cmb_syms = QComboBox()
         self.cmb_syms.setEditable(True)
-        self.cmb_syms.setToolTip("Nama simbol broker — draft saja")
+        self.cmb_syms.setToolTip("Nama simbol persis seperti di broker MT5")
         self.cmb_syms.setMinimumWidth(110)
         self.cmb_syms.setStyleSheet(
             "QComboBox{background:#0a0f1e;color:#e8c574;border:1px solid "
@@ -2088,7 +2088,7 @@ class Dash(QWidget):
             "color:#e8c574;}")
         lotrow.addWidget(self.cmb_syms)
         self.ent_lot = QLineEdit()
-        self.ent_lot.setPlaceholderText("Lot draft, contoh 0.01")
+        self.ent_lot.setPlaceholderText("Lot, contoh 0.01")
         self.ent_lot.setFixedWidth(110)
         self.ent_lot.setStyleSheet(
             "QLineEdit{background:#0a0f1e;color:#ffd270;border:1px solid "
@@ -2098,20 +2098,20 @@ class Dash(QWidget):
         btn_lot = QPushButton("ISI LOT LALU ENTER")
         btn_lot.setObjectName("tabbtn")
         btn_lot.setStyleSheet(_LOT_QSS)
-        btn_lot.setToolTip("Simpan lot sebagai draft lokal")
+        btn_lot.setToolTip("Simpan lot per pair untuk sistem; broker perlu divalidasi")
         btn_lot.setCursor(Qt.PointingHandCursor)
         btn_lot.clicked.connect(self._apply_lot)
         lotrow.addWidget(btn_lot)
         btn_alloff = QPushButton("SEMUA OFF")
         btn_alloff.setObjectName("tabbtn")
         btn_alloff.setStyleSheet(_SW_OFF)
-        btn_alloff.setToolTip("Semua switch draft OFF; tidak mengubah posisi")
+        btn_alloff.setToolTip("Semua switch pair OFF; tidak mengubah posisi")
         btn_alloff.setCursor(Qt.PointingHandCursor)
         btn_alloff.clicked.connect(self._all_off)
         lotrow.addWidget(btn_alloff)
-        self.btn_pair_draft = QPushButton("PAIR DRAFT OFF")
+        self.btn_pair_draft = QPushButton("PAIR OFF")
         self.btn_pair_draft.setObjectName("tabbtn")
-        self.btn_pair_draft.setToolTip("ON/OFF pair yang dipilih atau diketik: draft saja, tidak trading")
+        self.btn_pair_draft.setToolTip("ON/OFF pair yang dipilih atau diketik; strategi entry belum tersedia")
         self.btn_pair_draft.clicked.connect(self._toggle_current_pair)
         lotrow.addWidget(self.btn_pair_draft)
         self.cmb_syms.currentTextChanged.connect(self._refresh_pair_button)
@@ -2309,7 +2309,7 @@ class Dash(QWidget):
             self._refresh_pair_button()
             if btn is not None:
                 btn.setText('ON' if on else 'OFF');btn.setStyleSheet(_SW_ON if on else _SW_OFF)
-            self._set_lot_info('SW %s tersimpan sebagai DRAFT — tidak trading' % sym, AMBER)
+            self._set_lot_info('SW %s tersimpan; strategi entry belum tersedia' % sym, AMBER)
         except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e), RED)
 
     def _sync_lot_panel(self, sym):
@@ -2358,7 +2358,7 @@ class Dash(QWidget):
         sym=self.cmb_syms.currentText().strip().upper()
         try: on=self.draft.snapshot()['pairs'].get(sym,{}).get('enabled',False)
         except ValueError: on=False
-        self.btn_pair_draft.setText('PAIR DRAFT ON' if on else 'PAIR DRAFT OFF')
+        self.btn_pair_draft.setText('PAIR ON' if on else 'PAIR OFF')
         self.btn_pair_draft.setStyleSheet(_SW_ON if on else _SW_OFF)
 
     def _toggle_current_pair(self):
@@ -2374,7 +2374,7 @@ class Dash(QWidget):
             sym=self.cmb_syms.currentText().strip().upper();lot=self.ent_lot.text().strip()
             d=self.draft.snapshot();d['pairs'].setdefault(sym,{'enabled':False,'lot':''})['lot']=lot
             self.draft.save(d);self._lot_map[sym]=float(lot) if lot else 0
-            self._set_lot_info('LOT %s disimpan sebagai DRAFT; belum divalidasi broker' % sym, AMBER)
+            self._set_lot_info('LOT %s tersimpan; cek status validasi broker di tabel' % sym, AMBER)
             if self.snap:self._apply(self.snap)
         except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e),RED)
 
@@ -2382,7 +2382,7 @@ class Dash(QWidget):
         try:
             d=self.draft.snapshot()
             for p in d['pairs'].values():p['enabled']=False
-            self.draft.save(d);self._refresh_pair_button();self._set_lot_info('Semua switch DRAFT OFF', AMBER)
+            self.draft.save(d);self._refresh_pair_button();self._set_lot_info('Semua switch pair OFF', AMBER)
             if self.snap:self._apply(self.snap)
         except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e), RED)
 
@@ -2399,22 +2399,22 @@ class Dash(QWidget):
         return None
 
     def _edit_lot(self, sym, cur, btn=None):
-        value,ok=QInputDialog.getText(self,'LOT DRAFT','Lot untuk %s (tidak membuka order):' % sym, text=str(cur) if cur else '')
+        value,ok=QInputDialog.getText(self,'LOT MANUAL','Lot untuk %s (tidak membuka order):' % sym, text=str(cur) if cur else '')
         if ok:
             self.cmb_syms.setCurrentText(sym);self.ent_lot.setText(value);self._apply_lot()
 
     def _edit_schedule(self, kind):
-        """Editor penyimpanan draft saja. Tidak dipakai engine trading."""
+        """Jadwal digunakan untuk evaluasi filter; belum ada transaksi."""
         snapshot=self.schedule.snapshot()
         if snapshot.get("error"):
             QMessageBox.warning(self,"JADWAL","File jadwal rusak; tidak akan ditimpa.")
             return
         data=snapshot['data']; revision=snapshot['revision']
-        dlg=QDialog(self);dlg.setWindowTitle("SCHEDULE " + kind.upper() + " — DRAFT")
+        dlg=QDialog(self);dlg.setWindowTitle("SCHEDULE " + kind.upper())
         dlg.resize(650,500)
         dlg.setStyleSheet("QDialog{background:#10101a;color:#f0f1fa;} QLabel{color:#f0f1fa;} QLineEdit,QTextEdit{background:#090b13;color:#f0f1fa;border:1px solid #3a3851;padding:5px;} QPushButton{background:#252018;color:#e8c574;border:1px solid #b9954a;padding:6px;}")
         v=QVBoxLayout(dlg)
-        note=QLabel("DRAFT: hanya penyimpanan. Jadwal BELUM mengendalikan entry atau penutupan posisi.")
+        note=QLabel("Filter dievaluasi untuk pair ON. Strategi entry dan penutupan posisi otomatis belum tersedia.")
         note.setWordWrap(True);note.setStyleSheet("color:#ffc857;font-weight:bold;");v.addWidget(note)
         text=QTextEdit();text.setAcceptRichText(False)
         if kind=="news":
@@ -2422,10 +2422,15 @@ class Dash(QWidget):
             dates=QHBoxLayout();start=QLineEdit(data['news']['start']);end=QLineEdit(data['news']['end'])
             start.setPlaceholderText("Dari: YYYY-MM-DD");end.setPlaceholderText("Sampai: YYYY-MM-DD")
             dates.addWidget(start);dates.addWidget(end);v.addLayout(dates)
+            confirmed=QCheckBox("Saya telah memasukkan semua news pada rentang tanggal ini")
+            confirmed.setChecked(snapshot.get('news_confirmed') is True);v.addWidget(confirmed)
             info=QLabel("""Satu news per baris: tanggal | jam WIB | mata uang | nama
 Contoh: 2026-10-01 | 19:30 | USD | Data ekonomi
 Kosong berarti tidak ada news yang Anda masukkan, bukan bukti kalender lengkap.""")
             text.setPlainText("\n".join("%s | %s | %s | %s"%(x['date'],x['time'],x['currency'],x['title']) for x in data['news']['events']))
+            start.textChanged.connect(lambda _v: confirmed.setChecked(False))
+            end.textChanged.connect(lambda _v: confirmed.setChecked(False))
+            text.textChanged.connect(lambda: confirmed.setChecked(False))
         else:
             info=QLabel("""Satu pair per baris: PAIR | HARI TUTUP | JAM | HARI BUKA | JAM
 Contoh: XAUUSD | JUMAT | 22:00 | SENIN | 05:00
@@ -2434,7 +2439,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             text.setPlainText("\n".join(x['symbol']+' | 24/7' if x['always_open'] else '%s | %s | %s | %s | %s'%(x['symbol'],days[x['close_day']],x['close_time'],days[x['open_day']],x['open_time']) for x in data['weekend']))
         info.setWordWrap(True);v.addWidget(info);v.addWidget(text,1)
         status=QLabel("");status.setWordWrap(True);v.addWidget(status)
-        save=QPushButton("SIMPAN DRAFT");v.addWidget(save)
+        save=QPushButton("SIMPAN JADWAL");v.addWidget(save)
         def do_save():
             try:
                 lines=[x.strip() for x in text.toPlainText().splitlines() if x.strip()]
@@ -2455,7 +2460,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                             rows.append({'symbol':fields[0],'always_open':False,'close_day':days.index(fields[1].upper()),'close_time':fields[2],'open_day':days.index(fields[3].upper()),'open_time':fields[4]})
                         else: raise ValueError("Format weekend harus 5 kolom atau PAIR | 24/7")
                     data['weekend']=rows
-                self.schedule.save(data,revision)
+                self.schedule.save(data,revision,news_confirmed=confirmed.isChecked() if kind=="news" else snapshot.get('news_confirmed',False))
                 dlg.accept()
             except (ValueError,TypeError,KeyError,OSError) as e:
                 status.setText("GAGAL: " + str(e))
@@ -2514,17 +2519,17 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
     def _refresh_draft_power(self):
         try: on=self.draft.snapshot()['power']
         except ValueError:
-            self.btn_halt.setText('DRAFT ERROR');self.btn_halt.setToolTip('File draft rusak; tidak ditimpa');return
+            self.btn_halt.setText('SISTEM ERROR');self.btn_halt.setToolTip('File konfigurasi rusak; tidak ditimpa');return
         self.btn_halt.setEnabled(True)
-        self.btn_halt.setText('DRAFT ON' if on else 'DRAFT OFF')
-        self.btn_halt.setToolTip('Preferensi draft saja; entry, exit, dan proteksi tetap OFF')
-        self._set_halt_appearance('off')
+        self.btn_halt.setText('SISTEM ON' if on else 'SISTEM OFF')
+        self.btn_halt.setToolTip('Filter dievaluasi, tetapi entry dan exit otomatis belum tersedia')
+        self._set_halt_appearance('on' if on else 'off')
 
     def _halt(self):
         try:
             d=self.draft.snapshot();d['power']=not d['power'];self.draft.save(d)
             self._refresh_draft_power()
-        except (ValueError,OSError) as e:QMessageBox.warning(self,'DRAFT',str(e))
+        except (ValueError,OSError) as e:QMessageBox.warning(self,'KONFIGURASI SISTEM',str(e))
 
     def _halt_bg(self, port):
         """Nonaktif pada dashboard monitoring."""
@@ -2752,7 +2757,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         if s.get("strategy_empty"):
             self.ch["DAILY PROTECTION"][1].setText("\u25cf OFF — LIMIT DINONAKTIFKAN")
             self.ch["DAILY PROTECTION"][1].setStyleSheet(chipstyle % (AMBER, MONO))
-            self.ch["WEEKEND GUARD"][1].setText("\u25cf OFF — ENTRY NONAKTIF")
+            self.ch["WEEKEND GUARD"][1].setText("\u25cf FILTER DIEVALUASI — ENTRY OFF")
             self.ch["WEEKEND GUARD"][1].setStyleSheet(chipstyle % (AMBER, MONO))
         else:
             self.ch["DAILY PROTECTION"][1].setText(
@@ -2833,7 +2838,9 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         # scanner
         rows = s.get("scanner") or []
         st_col = {"TRADING": AMBER, "READY": GRN, "HOLD": CY, "BLOCKED": TX,
-                  "WAIT": TX, "MONITOR": TX, "DATA LAMA": AMBER}
+                  "WAIT": TX, "MONITOR": TX, "DATA LAMA": AMBER, "FILTER OK": GRN,
+                  "PAIR OFF": DIM, "SISTEM OFF": DIM, "NEWS": AMBER, "WEEKEND": AMBER,
+                  "LOT BELUM": AMBER, "LOT INVALID": RED}
         # v4.47 (user): JAGA POSISI SCROLL -- dulu tabel pair dibangun
         # ulang total tiap refresh (setRowCount(0) -> insert ulang semua
         # baris) -> scrollbar vertikal jatuh ke 0 terus, scroll ke bawah
@@ -2852,7 +2859,12 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             sig = r.get("signal", "-") if float(r.get("score", 0) or 0) >= 70 \
                 else "-"
             tb = int(round(float(r.get("trend_pct", 0) or 0)))
-            stag = r.get("status", "MONITOR")
+            gate = r.get("controls") or {}
+            names={'PAIR_OFF':'PAIR OFF','SISTEM_OFF':'SISTEM OFF',
+                   'NEWS_BLOKIR':'NEWS','WEEKEND_BLOKIR':'WEEKEND',
+                   'LOT_BELUM_DIISI':'LOT BELUM', 'LOT_TIDAK_SESUAI_BROKER':'LOT INVALID'}
+            stag = ("DATA LAMA" if r.get("status") == "DATA LAMA" else
+                    ("FILTER OK" if gate.get('config_ready') else names.get(gate.get('reason'), 'BLOCKED')))
             stag = "WAIT" if stag == "SNIPER_WAIT" else stag
             if stag not in st_col:
                 stag = "WAIT"
@@ -2876,7 +2888,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     # v4.37 (user): tombol LOT -- klik = dialog isi lot
                     lotbtn = QPushButton(str(v0))
                     lotbtn.setStyleSheet(_LOT_QSS)
-                    lotbtn.setToolTip("Ubah lot draft, bukan order")
+                    lotbtn.setToolTip("Ubah lot pair; belum membuka order")
                     lotbtn.setCursor(Qt.PointingHandCursor)
                     lotbtn.clicked.connect(
                         lambda _c=False, s=r.get("symbol"),
@@ -2887,7 +2899,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     # v4.36 (user): tombol SW dgn BORDER -- ON hijau,
                     # OFF merah; klik tombol = toggle langsung
                     btn = QPushButton(str(v0))
-                    btn.setToolTip("Switch DRAFT saja, tidak mengaktifkan order")
+                    btn.setToolTip("Switch pair untuk filter; belum membuka order")
                     btn.setStyleSheet(_SW_ON if sw else _SW_OFF)
                     btn.setCursor(Qt.PointingHandCursor)
                     btn.clicked.connect(
@@ -2897,6 +2909,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     self.tv.setCellWidget(r0, 9, btn)
                     continue
                 it = QTableWidgetItem(str(v0))
+                if c0 == 8:
+                    it.setToolTip("Filter sistem: %s. Strategi entry dan close otomatis belum tersedia." % gate.get('reason','BELUM_DIEVALUASI'))
                 it.setFont(mono(8, c0 == 1))
                 it.setForeground(QColor(st_col.get(stag, TX))
                                  if c0 in (5, 8) else QColor(TX))
@@ -3007,7 +3021,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         if not conn:
             msg, c0 = "MT5 OFFLINE — DATA AKUN DAN POSISI TIDAK TERSEDIA", RED
         elif s.get("monitor_only"):
-            msg, c0 = "MONITOR SAJA — ENTRY, EXIT & PROTEKSI OTOMATIS OFF", AMBER
+            msg, c0 = "FILTER DIEVALUASI — ENTRY & EXIT OTOMATIS BELUM ADA", AMBER
         elif s.get("engine_stale"):
             msg, c0 = "ENGINE BEKU — PERIKSA KONEKSI / RESTART S4", RED
         elif rsk.get("manual_halt"):

@@ -80,7 +80,7 @@ def test_qt_controls_enabled_as_drafts_and_offline_no_fake_values(tmp_path,monke
     d=Q.Dash();d.active_port=8082;d._ui_engine_ok=True
     try:
         state=Monitor(FakeMT5()).status();d.snap=state;d._apply(state)
-        assert 'MONITOR SAJA' in d.lb_status.text()
+        assert 'FILTER DIEVALUASI' in d.lb_status.text()
         assert all(b.isEnabled() for b in (d.btn_settings,d.btn_news,d.btn_weekend,d.btn_halt))
         assert d.tv.cellWidget(0,9).isEnabled() and d.tv.cellWidget(0,10).isEnabled()
         assert d.cards[2][0].text()=='-' and d.cards[0][0].text()!='-'
@@ -206,8 +206,8 @@ def test_qt_draft_controls_survive_restart_without_orders(tmp_path,monkeypatch):
         assert d.draft.snapshot()['pairs']['XAUUSDM']['enabled']
         d.cmb_syms.setCurrentText('XAUUSDm');d.ent_lot.setText('0.01');d._apply_lot()
         assert d.draft.snapshot()['pairs']['XAUUSDM']['lot']=='0.01'
-        d.btn_halt.click();assert d.btn_halt.text()=='DRAFT ON'
-        d._main_switch_offline();assert d.btn_halt.isEnabled() and d.btn_halt.text()=='DRAFT ON'
+        d.btn_halt.click();assert d.btn_halt.text()=='SISTEM ON'
+        d._main_switch_offline();assert d.btn_halt.isEnabled() and d.btn_halt.text()=='SISTEM ON'
         assert not api.orders
     finally:d.close()
     d2=Q.Dash()
@@ -220,7 +220,7 @@ def test_qt_draft_controls_survive_restart_without_orders(tmp_path,monkeypatch):
 def test_qt_schedule_and_settings_editors_save_draft_only(tmp_path,monkeypatch):
     import os
     os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
-    from PySide6.QtWidgets import QApplication,QDialog,QLineEdit,QTextEdit,QPushButton
+    from PySide6.QtWidgets import QApplication,QDialog,QLineEdit,QTextEdit,QPushButton,QCheckBox
     import cc_qtdashboard as Q
     from cc_s4_schedule import DashboardDraft,ScheduleStore
     app=QApplication.instance() or QApplication([])
@@ -233,12 +233,13 @@ def test_qt_schedule_and_settings_editors_save_draft_only(tmp_path,monkeypatch):
         if 'NEWS' in dlg.windowTitle():
             lines[0].setText('2026-10-01');lines[1].setText('2026-10-31')
             text[0].setPlainText('2026-10-09 | 19:30 | USD | Test')
+            dlg.findChild(QCheckBox).setChecked(True)
         elif 'WEEKEND' in dlg.windowTitle():
             text[0].setPlainText('XAUUSD | JUMAT | 22:00 | SENIN | 05:00\nBTCUSD | 24/7')
         else:
             text[0].setPlainText('Catatan untuk strategi mendatang')
             lines[0].setText('example-token');lines[1].setText('123')
-        save=next(x for x in dlg.findChildren(QPushButton) if x.text()=='SIMPAN DRAFT')
+        save=next(x for x in dlg.findChildren(QPushButton) if x.text() in ('SIMPAN JADWAL','SIMPAN DRAFT'))
         save.click()
         assert dlg.result()==QDialog.Accepted
         return dlg.result()
@@ -246,6 +247,7 @@ def test_qt_schedule_and_settings_editors_save_draft_only(tmp_path,monkeypatch):
     try:
         d._edit_schedule('news');d._edit_schedule('weekend');d._open_settings()
         assert ScheduleStore(tmp_path/'schedule.json').snapshot()['data']['news']['events'][0]['currency']=='USD'
+        assert ScheduleStore(tmp_path/'schedule.json').snapshot()['news_confirmed'] is True
         assert len(ScheduleStore(tmp_path/'schedule.json').snapshot()['data']['weekend'])==2
         d2=DashboardDraft(tmp_path/'draft.json').snapshot()
         assert d2['parameters']=='Catatan untuk strategi mendatang' and d2['telegram']['token']=='example-token'
@@ -283,13 +285,13 @@ def test_lot_pair_controls_real_qt_clicks_refresh_and_restart(tmp_path,monkeypat
         QTest.mouseClick(btn,Qt.LeftButton)
         assert d.draft.snapshot()['pairs']['EURUSDM']['lot']=='0.02'
         QTest.mouseClick(d.btn_pair_draft,Qt.LeftButton)
-        assert d.draft.snapshot()['pairs']['EURUSDM']['enabled'] and d.btn_pair_draft.text()=='PAIR DRAFT ON'
+        assert d.draft.snapshot()['pairs']['EURUSDM']['enabled'] and d.btn_pair_draft.text()=='PAIR ON'
         # Invalid lot must not replace the saved valid lot.
         d.ent_lot.setText('-1');QTest.mouseClick(btn,Qt.LeftButton)
         assert d.draft.snapshot()['pairs']['EURUSDM']['lot']=='0.02' and d.lb_lot_info.text().startswith('GAGAL')
         d.cmb_syms.setCurrentIndex(d.cmb_syms.findText('XAUUSDm'))
         d.cmb_syms.activated.emit(d.cmb_syms.currentIndex())
-        assert d.ent_lot.text()=='0.01' and d.btn_pair_draft.text()=='PAIR DRAFT ON'
+        assert d.ent_lot.text()=='0.01' and d.btn_pair_draft.text()=='PAIR ON'
         assert not api.orders
     finally:d.close()
     # Draft controls also work offline, including a manually typed broker symbol.
@@ -302,5 +304,5 @@ def test_lot_pair_controls_real_qt_clicks_refresh_and_restart(tmp_path,monkeypat
         alloff=next(b for b in d2.findChildren(QPushButton) if b.text()=='SEMUA OFF')
         QTest.mouseClick(alloff,Qt.LeftButton)
         assert all(not x['enabled'] for x in d2.draft.snapshot()['pairs'].values())
-        assert d2.btn_pair_draft.text()=='PAIR DRAFT OFF'
+        assert d2.btn_pair_draft.text()=='PAIR OFF'
     finally:d2.close();app.processEvents()

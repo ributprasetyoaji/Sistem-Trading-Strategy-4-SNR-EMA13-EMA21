@@ -1,28 +1,26 @@
-# RBT FX — Dashboard monitor MT5
+# RBT FX — monitor MT5 dan filter konfigurasi
 
-Versi ini hanya menampilkan informasi dari terminal MetaTrader 5 yang sudah login: saldo, equity, posisi, harga Market Watch dan chart. Tidak ada entry, filter, robot, stop loss otomatis, trailing, close otomatis, filter kalender news atau pengelolaan trading. Menu NEWS, WEEKEND, PENGATURAN, lot, switch pair dan tombol utama dapat dipakai untuk menyimpan draft lokal. Draft ON bukan tanda trading aktif. Komisi, laporan harian, dan drawdown tidak dihitung dan ditampilkan sebagai tidak tersedia. Chart hanya menampilkan candle; perhitungan indikator strategi juga dihapus.
+Versi ini membaca akun, posisi, harga dan chart dari terminal MT5 serta mengevaluasi switch pair, lot, news dan weekend dalam proses monitor. **Tidak ada strategi entry atau jalur pengiriman order/SL/close.** `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed` selalu `False`.
 
-**Proses ini tidak dapat menghentikan EA, robot lain, atau proses lama yang sedang berjalan.** Tutup robot/engine lama dan periksa EA di terminal secara manual. Posisi serta SL/TP yang sudah terpasang di broker tidak diubah; tidak ada lagi pengelolaan otomatis dari aplikasi ini.
+## Operasional empat menu
 
-## Menjalankan di Windows
+1. **SISTEM ON/OFF dan SW per pair:** pilih pair lewat tabel, atau ketik nama simbol broker dan gunakan tombol PAIR ON/OFF. Pair OFF tidak lolos evaluasi. Semua OFF mematikan switch seluruh pair tanpa mengubah posisi.
+2. **Lot manual:** masukkan nilai untuk setiap pair. Proses monitor memeriksa nilai terhadap minimum, maksimum dan step yang dilaporkan `symbol_info` MT5. Tidak ada validasi margin atau jaminan lot diterima saat order nantinya.
+3. **SCHEDULE NEWS:** isi rentang kalender dan semua event manual dalam WIB, lalu centang konfirmasi kelengkapan. Perubahan isi setelah konfirmasi menghapus centang; kalender lama tidak dianggap otomatis terkonfirmasi. Untuk pair ON, event relevan pada mata uang base/profit dari data simbol MT5 memblokir filter mulai 60 menit sebelum sampai 30 menit sesudah news. Kesesuaian mapping broker dengan dampak berita sebenarnya belum terbukti. Jika metadata atau cakupan tidak lengkap, filter gagal tertutup. **Penutupan posisi T−30 belum diimplementasikan**: kode tidak memiliki ownership posisi S4 terverifikasi dan tidak mengirim perintah close.
+4. **SCHEDULE WEEKEND:** isi jadwal tutup/buka dalam WIB untuk tiap nama simbol broker, atau tandai `24/7` secara eksplisit. Evaluasi memblokir mulai dua jam sebelum tutup hingga waktu buka. Pair yang belum memiliki jadwal diblokir.
 
-1. Tutup seluruh proses/dashboard S4 lama dan periksa bahwa port 8082 tidak digunakan.
-2. Pasang Python dan paket: `python -m pip install -r requirements.txt`.
-3. Buka terminal MT5 dan login secara manual. Opsional: isi `MT5_PATH.txt` dengan path lengkap `terminal64.exe` untuk memilih terminal. Jangan bagikan file berisi kredensial.
-4. Jalankan `MULAI_SEMUA.bat`. Dashboard terhubung hanya ke server lokal `127.0.0.1:8082`. Jika data tidak tersedia, status OFFLINE ditampilkan; tidak ada simulasi otomatis.
-5. Hanya simbol yang sudah terlihat dalam Market Watch MT5 ditampilkan. Jika tidak ada harga atau candle, aktifkan simbol dan history secara manual di terminal.
+Proses berjalan berkala saat engine hidup sekalipun dashboard ditutup. UI dapat menyimpan perubahan ketika terminal offline; filter untuk sebuah pair baru dapat dievaluasi setelah data simbol broker tersedia. Tabel memperlihatkan status filter; arahkan kursor pada STATUS untuk alasan rinci. Data harga lama diberi status DATA LAMA. Perubahan disimpan di `data/dashboard_draft.json` dan `data/s4_schedule.json`; nama file lama dipertahankan untuk kompatibilitas. Jangan edit file yang sama dari beberapa dashboard bersamaan: sinkronisasi multiproses belum dirancang.
 
-## Pembaruan instalasi lama
+## Batas penting
 
-Updater BAT lama dan self-update hanya menyalin file, **tidak menghapus** file lama dan tidak mengganti BAT lama. Karena itu unduh versi ini dan salin BAT baru secara manual setelah menutup semua proses lama. File kompatibilitas `python/*.py` yang dinonaktifkan menimpa modul lama yang dikenal; file lain yang tertinggal tidak otomatis dihapus. Jangan menghapus data, konfigurasi, kredensial atau jurnal lokal Anda. Versi ini belum mengirim notifikasi Telegram dan tidak menggunakan file konfigurasi trading lama.
+- `FILTER OK` tidak menjamin keselamatan: belum ada entry, exit, SL awal, trailing, daily loss, batas posisi, ownership, atau proteksi close news T−30 yang bekerja pada broker. Semua itu wajib diintegrasikan dan diuji setelah logika baru disediakan. Telegram masih berupa konfigurasi lokal dan belum mengirim notifikasi.
+- Data kalender manual, jam WIB, jadwal pasar dan metadata mata uang harus diperiksa pengguna; libur, DST dan perubahan jam broker tidak ditentukan otomatis. Hanya simbol yang terlihat di Market Watch dengan harga tersedia ditampilkan pada tabel.
+- **Proses ini tidak menghentikan EA, robot lain atau proses lama yang sedang berjalan.** Periksa EA di terminal secara manual; posisi dan SL/TP lama tidak diubah.
+- Token Telegram bila diisi tersimpan lokal dalam teks biasa, bukan terenkripsi. Lindungi folder dengan izin sistem dan jangan bagikan token.
 
-Penghapusan berlaku pada isi branch/revisi ini; sejarah Git serta branch lain masih dapat berisi kode lama. BAT monitor baru memeriksa update `main` saat dimulai; `UPDATE_RBT.bat` juga dapat dipakai ketika program lama sudah ditutup. Pembaruan hanya menyalin file program yang diizinkan dan tidak mengganti BAT atau data lokal. Hasil update gagal tidak menghapus file lokal. Tidak ada bukti pengujian pada MT5 atau Windows sampai diperiksa langsung pada perangkat Anda.
+## Menjalankan dan memperbarui di Windows
 
-## Menu aktif sebagai draft lokal
-
-- **SCHEDULE NEWS/WEEKEND:** isi jadwal WIB dan simpan. File `data/s4_schedule.json` tetap kompatibel dengan format jadwal sebelumnya; file rusak tidak otomatis ditimpa. Jadwal belum memfilter entry atau menutup posisi.
-- **SW, LOT, SEMUA OFF dan DRAFT ON/OFF:** menyimpan preferensi lokal di `data/dashboard_draft.json`; tidak mengirim perintah ke MT5. Lot belum divalidasi broker. Simbol juga dapat diketik ketika terminal offline. Tombol PAIR DRAFT ON/OFF di samping lot berfungsi untuk pair yang dipilih atau diketik.
-- **PENGATURAN:** catatan/parameter dan Telegram bisa disimpan sebagai draft; bukan kode yang dijalankan dan belum mengirim notifikasi. Token dan chat ID disimpan lokal dalam teks biasa, **bukan terenkripsi**. Lindungi folder dengan izin Windows; jangan kirim/commit token.
-- Dashboard tetap memantau MT5 secara read-only. Indikator entry, proteksi, serta perintah trading tidak diimplementasikan. ON di menu hanya status draft, bukan bukti trading aktif.
-
-Jangan menjalankan dua dashboard yang mengedit draft yang sama bersamaan; penyimpanan draft belum dirancang sebagai sinkronisasi multiproses.
+1. Tutup proses/dashboard S4 lama, periksa port 8082, lalu buka MT5 dan login secara manual. `MT5_PATH.txt` opsional memilih terminal.
+2. Pasang Python dan paket dengan `python -m pip install -r requirements.txt`, kemudian jalankan `MULAI_SEMUA.bat` versi monitor terbaru. BAT memeriksa pembaruan `main` ketika dimulai.
+3. Updater BAT versi lama tidak menghapus file lama atau mengganti BAT. Bila belum memakai BAT monitor baru, unduh repo dan salin program/BAT terbaru secara manual tanpa menghapus data atau kredensial lokal.
+4. Pengujian lokal menggunakan stub dan Qt offscreen; belum ada pengujian pada Windows atau akun MT5 pengguna.
