@@ -214,8 +214,14 @@ class DemoJournal:
                     raise ValueError('TRAIL_MEMPERLEBAR_ATAU_INVALID')
                 target=str(new)
             con=self._connect()
-            if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING'").fetchone()[0]:raise ValueError('MANAJEMEN_BELUM_TERREKONSILIASI')
-            if con.execute("SELECT COUNT(*) FROM intents WHERE state IN ('RESERVED','ATTEMPTED')").fetchone()[0]:raise ValueError('ORDER_BELUM_TERREKONSILIASI')
+            # Same-ticket uncertainty is never retried. A known S4 position
+            # may still be closed for news even if a different action/order is
+            # unresolved; new entries remain blocked globally in reserve().
+            if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING' AND ticket=?",(ticket,)).fetchone()[0]:
+                raise ValueError('AKSI_TICKET_BELUM_TERREKONSILIASI')
+            if kind=='TRAIL':
+                if con.execute("SELECT COUNT(*) FROM actions WHERE state='PENDING'").fetchone()[0]:raise ValueError('MANAJEMEN_BELUM_TERREKONSILIASI')
+                if con.execute("SELECT COUNT(*) FROM intents WHERE state IN ('RESERVED','ATTEMPTED')").fetchone()[0]:raise ValueError('ORDER_BELUM_TERREKONSILIASI')
             row=con.execute('SELECT symbol,state,ticket FROM intents WHERE signal=?',(signal,)).fetchone()
             if row is None or row[1]!='OPEN' or row[2]!=ticket or snap.get(ticket)!=(row[0],self.identity[2]):
                 raise ValueError('KEPEMILIKAN_BELUM_TERVERIFIKASI')
@@ -229,10 +235,14 @@ class DemoJournal:
             if con:con.close()
 
     def confirm_management_fake(self, action_id, positions):
-        """FAKE-only verification against fake snapshot, not MT5 broker proof.
+        """Fake-only wrapper: fake snapshot is not MT5 broker proof."""
+        return self.confirm_management_demo_checked(action_id,positions)
 
-        Position dictionaries for a trailing action must include `sl`; close
-        requires the ticket to be absent from the full snapshot.
+    def confirm_management_demo_checked(self, action_id, positions):
+        """Record state after caller independently verifies a demo operation.
+
+        This method alone cannot prove broker execution. Position dictionaries
+        for trailing include `sl`; close requires an independently verified deal.
         """
         con=None
         try:

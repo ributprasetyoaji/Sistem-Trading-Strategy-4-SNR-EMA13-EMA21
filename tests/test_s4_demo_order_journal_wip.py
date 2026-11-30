@@ -111,12 +111,15 @@ def test_legacy_or_missing_action_table_fails_closed_without_overwriting(tmp_pat
         assert con.execute('SELECT COUNT(*) FROM intents').fetchone()[0]==0
 
 
-def test_management_does_not_overlap_unresolved_entry(tmp_path):
+def test_urgent_close_known_position_allowed_despite_unknown_entry(tmp_path):
     j=make(tmp_path);pos=open_fake(j,'s','XAUUSD',1,[])
     assert j.reserve('pending','EURUSD',pos)['ok']
-    assert j.begin_management('s',1,'CLOSE',pos)['reason']=='ORDER_BELUM_TERREKONSILIASI'
     assert j.mark_attempted('pending')['ok']
-    assert j.begin_management('s',1,'CLOSE',pos)['reason']=='ORDER_BELUM_TERREKONSILIASI'
+    assert j.begin_management('s',1,'TRAIL',pos,side='BUY',old_sl='100',target_sl='101')['reason']=='ORDER_BELUM_TERREKONSILIASI'
+    action=j.begin_management('s',1,'CLOSE',pos);assert action['ok']
+    assert j.begin_management('s',1,'CLOSE',pos)['reason']=='AKSI_TICKET_BELUM_TERREKONSILIASI'
+    assert j.confirm_management_fake(action['action_id'],[])['ok']
+    assert j.reserve('new','GBPUSD',[])['reason']=='ORDER_BELUM_TERREKONSILIASI'
 
 
 def test_old_schema_is_not_automatically_recreated_or_migrated(tmp_path):
@@ -125,3 +128,12 @@ def test_old_schema_is_not_automatically_recreated_or_migrated(tmp_path):
     with sqlite3.connect(path) as con:con.execute('UPDATE meta SET version=1')
     assert not j.reserve('s','XAUUSD',[])['ok']
     with sqlite3.connect(path) as con:assert con.execute('SELECT version FROM meta').fetchone()==(1,)
+
+
+def test_emergency_close_other_ticket_while_one_close_uncertain(tmp_path):
+    j=make(tmp_path);pos=open_fake(j,'s1','XAUUSD',1,[]);pos=open_fake(j,'s2','EURUSD',2,pos)
+    first=j.begin_management('s1',1,'CLOSE',pos);assert first['ok']
+    assert j.begin_management('s1',1,'CLOSE',pos)['reason']=='AKSI_TICKET_BELUM_TERREKONSILIASI'
+    second=j.begin_management('s2',2,'CLOSE',pos);assert second['ok']
+    assert j.confirm_management_fake(second['action_id'],[p(1,'XAUUSD')])['ok']
+    assert j.reserve('other','GBPUSD',[p(1,'XAUUSD')])['reason']=='MANAJEMEN_BELUM_TERREKONSILIASI'

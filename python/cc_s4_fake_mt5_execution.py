@@ -49,7 +49,7 @@ class FakeMT5:
         sl=0.0 if self.behavior=='missing_sl' else request['sl']
         volume=request['volume']/2 if self.behavior=='partial' else request['volume']
         p=SimpleNamespace(ticket=ticket,symbol=request['symbol'],magic=request['magic'],
-            type=request['type'],volume=volume,sl=sl,tp=request['tp'],price_open=request['price'],profit=0.)
+            type=request['type'],volume=volume,sl=sl,tp=request['tp'],price_open=request['price'],profit=0.,time=self.tick.time)
         self._positions.append(p)
         if self.behavior=='timeout_after_fill':raise TimeoutError('Hasil fake tidak diketahui')
         if self.behavior=='return_none':return None
@@ -80,7 +80,7 @@ def _manage_fake(mt5,now,pairs,schedule_snapshot,journal,out):
         p=matches[0];cfg=configs.get(symbol)
         if not cfg:continue
         prepared=prepare_schedule(schedule_snapshot,p.symbol,cfg.get('currencies'),news_coverage_confirmed=True)
-        guard=inspect_guards(prepared,now)
+        guard=inspect_guards(prepared,now,position_opened_at=p.time)
         if guard['close_s4_affected']:
             action=journal.begin_management(signal,ticket,'CLOSE',snap['positions'])
             if not action['ok']:raise ValueError(action['reason'])

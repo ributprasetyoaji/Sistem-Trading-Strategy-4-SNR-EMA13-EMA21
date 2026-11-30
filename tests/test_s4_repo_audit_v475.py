@@ -18,8 +18,8 @@ def test_tidak_ada_pemanggilan_mutasi_dalam_kode_python():
         tree=ast.parse(p.read_text(encoding='utf-8'))
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
                and isinstance(n.func,ast.Attribute) and n.func.attr in mutation]
-        if p.name == 'cc_s4_mt5_demo_gateway.py':
-            # Satu gateway eksperimental khusus demo dengan opt-in eksplisit;
+        if p.name in ('cc_s4_mt5_demo_gateway.py', 'cc_s4_mt5_demo_manager.py'):
+            # Gateway dan manager eksperimental khusus demo dengan opt-in eksplisit;
             # tidak terhubung engine/dashboard dan belum dirilis ke main.
             assert len(calls) == 1 and calls[0].func.attr == 'order_send'
         else:

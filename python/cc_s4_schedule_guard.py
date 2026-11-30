@@ -38,7 +38,7 @@ def prepare_schedule(snapshot, symbol, currencies, *, news_coverage_confirmed):
     except (KeyError,ValueError,TypeError,OverflowError,OSError):return None
 
 
-def inspect_guards(prepared, now):
+def inspect_guards(prepared, now, *, position_opened_at=None):
     if not isinstance(prepared,dict):return {'allow_entry':False,'close_s4_affected':False,'reason':'JADWAL_BELUM_TERVERIFIKASI','allow_live':False}
     try:
         if isinstance(now,bool) or not math.isfinite(float(now)) or float(now)<=0:raise ValueError('WAKTU_INVALID')
@@ -49,6 +49,13 @@ def inspect_guards(prepared, now):
         # Tidak ada close broker di modul paper ini.
         ccys=set(n['currencies'])
         close_known=any(e['currency'] in ccys and e['time']-1800 <= now < e['time']+1800 for e in n['events'])
+        if position_opened_at is not None:
+            if isinstance(position_opened_at,bool) or not math.isfinite(float(position_opened_at)) or not 0<float(position_opened_at)<=now:
+                raise ValueError('WAKTU_POSISI_INVALID')
+            opened=float(position_opened_at)
+            # On reconnect after T+30, a position which was open during the
+            # news window still needs closure. A newer position is not targeted.
+            close_known = close_known or any(e['currency'] in ccys and e['time']-1800 <= now and opened < e['time']+1800 for e in n['events'])
         return {'allow_entry':news['allow_entry'] and weekend['allow_entry'],
                 'close_s4_affected':close_known,
                 'reason':news['reason'] if not news['allow_entry'] else weekend['reason'],

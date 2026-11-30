@@ -61,3 +61,11 @@ def test_news_close_intent_survives_reconnect_after_event_until_block_end():
  assert at('13:30:00')['close_s4_affected']
  assert at('13:59:59')['close_s4_affected']
  assert not at('14:00:00')['close_s4_affected']
+
+
+def test_reconnect_long_after_news_closes_only_positions_open_during_window():
+ p=G.prepare_schedule(snapshot(),'XAUUSDm',['USD'],news_coverage_confirmed=True)
+ now=ts('2026-06-10T16:00:00+07:00')
+ assert G.inspect_guards(p,now,position_opened_at=ts('2026-06-10T12:00:00+07:00'))['close_s4_affected']
+ assert not G.inspect_guards(p,now,position_opened_at=ts('2026-06-10T14:00:00+07:00'))['close_s4_affected']
+ assert not G.inspect_guards(p,now,position_opened_at=True)['allow_entry']

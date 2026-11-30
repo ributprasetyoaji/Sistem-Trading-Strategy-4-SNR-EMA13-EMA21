@@ -24,7 +24,7 @@ class Stub(Market):
         if self.behavior=='reject':return N(retcode=10006,deal=0)
         ticket=42;sl=0 if self.behavior=='no_sl' else req['sl']
         volume=req['volume']/2 if self.behavior=='partial' else req['volume']
-        self.positions.append(N(ticket=ticket,identifier=99,symbol=req['symbol'],magic=req['magic'],type=req['type'],volume=volume,sl=sl,tp=req['tp'],price_open=req['price']))
+        self.positions.append(N(ticket=ticket,identifier=99,symbol=req['symbol'],magic=req['magic'],type=req['type'],volume=volume,sl=sl,tp=req['tp'],price_open=req['price'],time=NOW))
         self.deals=[N(position_id=99,symbol=req['symbol'],magic=req['magic'],type=req['type'],volume=volume)]
         if self.behavior=='timeout':raise TimeoutError('unknown')
         return N(retcode=self.TRADE_RETCODE_DONE,deal=77)

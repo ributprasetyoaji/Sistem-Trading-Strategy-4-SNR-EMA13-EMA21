@@ -32,14 +32,21 @@ Tidak ada TP harga tetap sesuai kesepakatan sebelumnya; rencana menggunakan SL a
 ## Jurnal aksi manajemen — persiapan, bukan manajemen MT5
 
 - Journal WIP versi skema 2 mencatat aksi trailing/close sebelum simulasi, memblokir entry ketika hasil aksi belum terverifikasi, dan memeriksa hasil fake sebelum menandai aksi selesai. Test mencakup timeout sesudah efek, restart, menolak trailing yang memperlebar SL, dan tidak mengelola posisi manual. Journal skema lama tidak dihapus atau dimigrasikan otomatis; ditolak sampai migrasi yang aman disediakan.
-- Keterbatasan penting: pada rancangan eksperimental ini aksi manajemen lain juga dapat terhalang jika ada order atau aksi yang belum direkonsiliasi. Itu belum memenuhi kebutuhan penanganan darurat news terhadap posisi S4 yang sudah terbukti dan perlu diselesaikan sebelum demo. Hasil fake bukan verifikasi broker.
+- Close news atas tiket S4 yang cocok jurnal dapat dicoba meskipun order/tindakan pada tiket lain belum pasti; aksi yang tidak pasti pada tiket yang sama tetap tidak diulang. Entry baru tetap terblokir. Ini baru diuji stub, belum membuktikan proses lintas instance atau broker nyata.
 
 ## Gateway order MT5 demo eksperimental — belum diaktifkan pada bot
 
-- `cc_s4_mt5_demo_gateway.py` memiliki **satu panggilan `order_send` MT5**, tetapi gateway tidak terhubung ke `command_center` atau dashboard dan **default nonaktif**. Ada interlock keras: walau pemanggil membuat instance `enabled=True`, pengiriman tetap ditolak karena manajemen MT5 belum diimplementasikan dan diuji. Tes sintetis saja yang melewati interlock menggunakan monkeypatch. Jangan jalankan pada terminal real atau di VPS produksi.
+- `cc_s4_mt5_demo_gateway.py` memiliki **satu panggilan `order_send` MT5**, tetapi gateway tidak terhubung ke `command_center` atau dashboard dan **default nonaktif**. Ada interlock keras: walau pemanggil membuat instance `enabled=True`, pengiriman tetap ditolak karena manajemen MT5 eksperimental belum divalidasi pada terminal demo. Tes sintetis saja yang melewati interlock menggunakan monkeypatch. Jangan jalankan pada terminal real atau di VPS produksi.
 - Kode memeriksa mode demo/hedging, identitas, kondisi jadwal/daily, posisi, spesifikasi dan `order_check`; mencatat percobaan sebelum send; setelah hasil sukses memeriksa deal, posisi, volume dan SL. Jika hasil tidak pasti, status journal menahan percobaan berikutnya. Ini masih desain eksperimental; pemeriksaan SL dan biaya bergantung respons MT5 dan belum diuji broker nyata.
-- Tes menggunakan stub API MT5, **bukan akun demo broker**. Jika broker mengisi posisi tanpa SL atau pemeriksaan tidak tuntas, kode memblokir order berikutnya tetapi **belum otomatis memperbaiki/menutup posisi**. Trailing dan news close MT5 belum ada. Pembacaan akun/order tidak atomik: pergantian akun terminal saat order dikirim dapat mengalahkan pengecekan sebelumnya. Karena itu belum layak untuk penggunaan nyata; isolasi terminal demo wajib pada pengujian mendatang.
-- Pengujian statis direvisi untuk mengizinkan hanya satu panggilan `order_send` di modul gateway ini; adaptor utama, `main` dan dashboard tetap memblokir transaksi. Seluruh suite lokal **607 passed, 2 skipped**.
+- Tes menggunakan stub API MT5, **bukan akun demo broker**. Jika broker mengisi posisi tanpa SL atau pemeriksaan tidak tuntas, kode memblokir order berikutnya tetapi **belum otomatis memperbaiki/menutup posisi**. Modul trailing dan close news MT5 kini ada secara eksperimental, tetapi default OFF, belum tersambung ke engine dan baru diuji stub. Pembacaan akun/order tidak atomik: pergantian akun terminal saat order dikirim dapat mengalahkan pengecekan sebelumnya. Karena itu belum layak untuk penggunaan nyata; isolasi terminal demo wajib pada pengujian mendatang.
+- Pengujian statis direvisi untuk mengizinkan satu panggilan `order_send` di gateway dan satu di manager eksperimental; adaptor utama, `main` dan dashboard tetap memblokir transaksi. Seluruh suite lokal **622 passed, 2 skipped**.
+
+## Manager dan runtime demo eksperimental
+
+- `cc_s4_mt5_demo_manager.py` menyiapkan jalur close news dan trailing untuk tiket yang cocok journal, nama pair, magic, akun demo dan data MT5. Pengecekan dan hasil memakai stub API MT5; default OFF serta interlock keras. Kode manager memuat panggilan `order_send` tapi tidak terhubung ke dashboard atau command center.
+- `cc_s4_mt5_demo_runtime.py` merangkai manajemen tiket lalu satu kandidat entry per siklus secara eksperimental. Perbedaan dengan rilis: belum ada loop produksi, pengaturan UI lengkap, pengujian terminal/Windows atau bukti akun demo sebenarnya. Interlock kedua modul tetap OFF; tes saja menggunakan monkeypatch.
+- News yang diketahui tetap memunculkan intent close setelah T+30 jika posisi sudah terbuka dalam jendela news. Posisi yang baru dibuka setelah jendela tidak otomatis ditutup karena event lama. Uji ini hanya sintetis.
+- Hasil close/modify yang tidak pasti tetap dicatat dan tidak diulang pada tiket yang sama. Rekonsiliasi SL otomatis, migrasi journal lama, order terisi tanpa SL, pemulihan posisi yang ditutup SL broker, dan keamanan perpindahan akun/pemanggilan multi-instance belum diselesaikan.
 
 ## Latihan state machine order bergaya MT5 — fake-only
 
@@ -79,7 +86,7 @@ Akun dan seluruh posisi berikut adalah fiktif:
 4. News fiktif T−30 menutup dua posisi S4 palsu. Pada saat sama daily loss tercapai; posisi manual palsu tetap ada.
 5. Setelah equity palsu naik kembali pada hari yang sama, latch tetap memblokir entry. Hasil selalu `allow_live=False`.
 
-Pengujian lengkap terakhir: **607 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
+Pengujian lengkap terakhir: **622 passed, 2 skipped**. Ini mencakup unit test, UI Qt offscreen, API lokal dan broker palsu; bukan pengujian terminal, broker demo, jaringan broker, VPS atau Windows. Test lulus tidak menjamin entry, keamanan, profit, atau harga SL sebenarnya.
 
 ## Masih wajib sebelum otomatis bisa diaktifkan
 
