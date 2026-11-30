@@ -2097,16 +2097,25 @@ class Dash(QWidget):
         lotrow.addWidget(self.ent_lot)
         btn_lot = QPushButton("ISI LOT LALU ENTER")
         btn_lot.setObjectName("tabbtn")
+        btn_lot.setStyleSheet(_LOT_QSS)
         btn_lot.setToolTip("Simpan lot sebagai draft lokal")
         btn_lot.setCursor(Qt.PointingHandCursor)
         btn_lot.clicked.connect(self._apply_lot)
         lotrow.addWidget(btn_lot)
         btn_alloff = QPushButton("SEMUA OFF")
         btn_alloff.setObjectName("tabbtn")
+        btn_alloff.setStyleSheet(_SW_OFF)
         btn_alloff.setToolTip("Semua switch draft OFF; tidak mengubah posisi")
         btn_alloff.setCursor(Qt.PointingHandCursor)
         btn_alloff.clicked.connect(self._all_off)
         lotrow.addWidget(btn_alloff)
+        self.btn_pair_draft = QPushButton("PAIR DRAFT OFF")
+        self.btn_pair_draft.setObjectName("tabbtn")
+        self.btn_pair_draft.setToolTip("ON/OFF pair yang dipilih atau diketik: draft saja, tidak trading")
+        self.btn_pair_draft.clicked.connect(self._toggle_current_pair)
+        lotrow.addWidget(self.btn_pair_draft)
+        self.cmb_syms.currentTextChanged.connect(self._refresh_pair_button)
+        self.cmb_syms.activated.connect(lambda _i: self._sync_lot_panel(self.cmb_syms.currentText()))
         self.lb_lot_info = QLabel("")
         self.lb_lot_info.setFont(mono(7))
         lotrow.addWidget(self.lb_lot_info)
@@ -2297,6 +2306,7 @@ class Dash(QWidget):
             d=self.draft.snapshot();row=d['pairs'].setdefault(sym,{'enabled':False,'lot':''})
             row['enabled']=bool(on);self.draft.save(d)
             self._sw_map[sym]=bool(on)
+            self._refresh_pair_button()
             if btn is not None:
                 btn.setText('ON' if on else 'OFF');btn.setStyleSheet(_SW_ON if on else _SW_OFF)
             self._set_lot_info('SW %s tersimpan sebagai DRAFT — tidak trading' % sym, AMBER)
@@ -2342,6 +2352,22 @@ class Dash(QWidget):
         if cur:
             self.cmb_syms.setCurrentText(cur)
         self.cmb_syms.blockSignals(False)
+        self._refresh_pair_button()
+
+    def _refresh_pair_button(self, *_args):
+        sym=self.cmb_syms.currentText().strip().upper()
+        try: on=self.draft.snapshot()['pairs'].get(sym,{}).get('enabled',False)
+        except ValueError: on=False
+        self.btn_pair_draft.setText('PAIR DRAFT ON' if on else 'PAIR DRAFT OFF')
+        self.btn_pair_draft.setStyleSheet(_SW_ON if on else _SW_OFF)
+
+    def _toggle_current_pair(self):
+        sym=self.cmb_syms.currentText().strip().upper()
+        try:
+            on=self.draft.snapshot()['pairs'].get(sym,{}).get('enabled',False)
+            self._toggle_sw(sym,not on)
+            if self.snap:self._apply(self.snap)
+        except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e),RED)
 
     def _apply_lot(self):
         try:
@@ -2356,7 +2382,7 @@ class Dash(QWidget):
         try:
             d=self.draft.snapshot()
             for p in d['pairs'].values():p['enabled']=False
-            self.draft.save(d);self._set_lot_info('Semua switch DRAFT OFF', AMBER)
+            self.draft.save(d);self._refresh_pair_button();self._set_lot_info('Semua switch DRAFT OFF', AMBER)
             if self.snap:self._apply(self.snap)
         except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e), RED)
 

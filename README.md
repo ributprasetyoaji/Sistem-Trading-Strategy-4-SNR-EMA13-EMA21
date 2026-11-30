@@ -21,7 +21,7 @@ Penghapusan berlaku pada isi branch/revisi ini; sejarah Git serta branch lain ma
 ## Menu aktif sebagai draft lokal
 
 - **SCHEDULE NEWS/WEEKEND:** isi jadwal WIB dan simpan. File `data/s4_schedule.json` tetap kompatibel dengan format jadwal sebelumnya; file rusak tidak otomatis ditimpa. Jadwal belum memfilter entry atau menutup posisi.
-- **SW, LOT, SEMUA OFF dan DRAFT ON/OFF:** menyimpan preferensi lokal di `data/dashboard_draft.json`; tidak mengirim perintah ke MT5. Lot belum divalidasi broker. Simbol juga dapat diketik ketika terminal offline.
+- **SW, LOT, SEMUA OFF dan DRAFT ON/OFF:** menyimpan preferensi lokal di `data/dashboard_draft.json`; tidak mengirim perintah ke MT5. Lot belum divalidasi broker. Simbol juga dapat diketik ketika terminal offline. Tombol PAIR DRAFT ON/OFF di samping lot berfungsi untuk pair yang dipilih atau diketik.
 - **PENGATURAN:** catatan/parameter dan Telegram bisa disimpan sebagai draft; bukan kode yang dijalankan dan belum mengirim notifikasi. Token dan chat ID disimpan lokal dalam teks biasa, **bukan terenkripsi**. Lindungi folder dengan izin Windows; jangan kirim/commit token.
 - Dashboard tetap memantau MT5 secara read-only. Indikator entry, proteksi, serta perintah trading tidak diimplementasikan. ON di menu hanya status draft, bukan bukti trading aktif.
 

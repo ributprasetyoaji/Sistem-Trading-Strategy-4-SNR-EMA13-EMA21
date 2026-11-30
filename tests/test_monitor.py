@@ -250,3 +250,57 @@ def test_qt_schedule_and_settings_editors_save_draft_only(tmp_path,monkeypatch):
         d2=DashboardDraft(tmp_path/'draft.json').snapshot()
         assert d2['parameters']=='Catatan untuk strategi mendatang' and d2['telegram']['token']=='example-token'
     finally:d.close()
+
+
+def test_lot_pair_controls_real_qt_clicks_refresh_and_restart(tmp_path,monkeypatch):
+    import os
+    os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QInputDialog, QPushButton
+    import cc_qtdashboard as Q
+    from cc_s4_schedule import DashboardDraft,ScheduleStore
+    app=QApplication.instance() or QApplication([])
+    monkeypatch.setattr(Q.Dash,'_poll_loop',lambda self:None)
+    monkeypatch.setattr(Q.Dash,'_tf_refresh',lambda *_:None)
+    monkeypatch.setattr(Q,'DashboardDraft',lambda _:DashboardDraft(tmp_path/'draft.json'))
+    monkeypatch.setattr(Q,'ScheduleStore',lambda _:ScheduleStore(tmp_path/'schedule.json'))
+    api=FakeMT5()
+    api.symbols_get=lambda:[N(name='XAUUSDm',digits=2,spread=10,visible=True),N(name='EURUSDm',digits=5,spread=3,visible=True)]
+    s=Monitor(api).status();d=Q.Dash();d.snap=s;d.active_port=8082;d._ui_engine_ok=True;d.show()
+    try:
+        d._apply(s);app.processEvents()
+        monkeypatch.setattr(QInputDialog,'getText',lambda *args,**kw:('0.01',True))
+        QTest.mouseClick(d.tv.cellWidget(0,10),Qt.LeftButton)
+        assert d.draft.snapshot()['pairs']['XAUUSDM']['lot']=='0.01'
+        assert d.tv.cellWidget(0,10).text()=='0.01'
+        QTest.mouseClick(d.tv.cellWidget(0,9),Qt.LeftButton)
+        assert d.tv.cellWidget(0,9).text()=='ON'
+        d._apply(s)
+        assert d.tv.cellWidget(0,9).text()=='ON' and d.tv.cellWidget(0,10).text()=='0.01'
+        d.cmb_syms.setCurrentText('EURUSDm');d.ent_lot.setText('0.02')
+        btn=next(b for b in d.findChildren(QPushButton) if b.text()=='ISI LOT LALU ENTER')
+        QTest.mouseClick(btn,Qt.LeftButton)
+        assert d.draft.snapshot()['pairs']['EURUSDM']['lot']=='0.02'
+        QTest.mouseClick(d.btn_pair_draft,Qt.LeftButton)
+        assert d.draft.snapshot()['pairs']['EURUSDM']['enabled'] and d.btn_pair_draft.text()=='PAIR DRAFT ON'
+        # Invalid lot must not replace the saved valid lot.
+        d.ent_lot.setText('-1');QTest.mouseClick(btn,Qt.LeftButton)
+        assert d.draft.snapshot()['pairs']['EURUSDM']['lot']=='0.02' and d.lb_lot_info.text().startswith('GAGAL')
+        d.cmb_syms.setCurrentIndex(d.cmb_syms.findText('XAUUSDm'))
+        d.cmb_syms.activated.emit(d.cmb_syms.currentIndex())
+        assert d.ent_lot.text()=='0.01' and d.btn_pair_draft.text()=='PAIR DRAFT ON'
+        assert not api.orders
+    finally:d.close()
+    # Draft controls also work offline, including a manually typed broker symbol.
+    d2=Q.Dash();d2.show();app.processEvents()
+    try:
+        assert d2.draft.snapshot()['pairs']['XAUUSDM']=={'enabled':True,'lot':'0.01'}
+        d2.cmb_syms.setCurrentText('USTEC_x100');d2.ent_lot.setText('0.01')
+        d2._apply_lot();QTest.mouseClick(d2.btn_pair_draft,Qt.LeftButton)
+        assert d2.draft.snapshot()['pairs']['USTEC_X100']=={'enabled':True,'lot':'0.01'}
+        alloff=next(b for b in d2.findChildren(QPushButton) if b.text()=='SEMUA OFF')
+        QTest.mouseClick(alloff,Qt.LeftButton)
+        assert all(not x['enabled'] for x in d2.draft.snapshot()['pairs'].values())
+        assert d2.btn_pair_draft.text()=='PAIR DRAFT OFF'
+    finally:d2.close();app.processEvents()
