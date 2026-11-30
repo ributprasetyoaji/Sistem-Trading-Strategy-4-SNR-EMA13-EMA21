@@ -62,11 +62,11 @@ def test_no_mt5_trade_calls_or_strategy_implementation():
             if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute):
                 assert n.func.attr not in ('order_send','order_check','modify_sl','close_position','symbol_select'),path.name
     for path in root.glob('*.py'):
-        if path.name not in ('cc_qtdashboard.py','cc_monitor_mt5.py','command_center.py','update_monitor.py'):
+        if path.name not in ('cc_qtdashboard.py','cc_monitor_mt5.py','command_center.py','update_monitor.py','cc_s4_schedule.py'):
             assert 'raise ImportError' in path.read_text()
 
 
-def test_qt_controls_disabled_and_offline_no_fake_values(monkeypatch):
+def test_qt_controls_enabled_as_drafts_and_offline_no_fake_values(tmp_path,monkeypatch):
     import os
     os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
     from PySide6.QtWidgets import QApplication, QPushButton
@@ -74,12 +74,15 @@ def test_qt_controls_disabled_and_offline_no_fake_values(monkeypatch):
     app=QApplication.instance() or QApplication([])
     monkeypatch.setattr(Q.Dash,'_poll_loop',lambda self:None)
     monkeypatch.setattr(Q.Dash,'_tf_refresh',lambda *_:None)
+    from cc_s4_schedule import DashboardDraft,ScheduleStore
+    monkeypatch.setattr(Q,'DashboardDraft',lambda _path:DashboardDraft(tmp_path/'draft.json'))
+    monkeypatch.setattr(Q,'ScheduleStore',lambda _path:ScheduleStore(tmp_path/'schedule.json'))
     d=Q.Dash();d.active_port=8082;d._ui_engine_ok=True
     try:
         state=Monitor(FakeMT5()).status();d.snap=state;d._apply(state)
         assert 'MONITOR SAJA' in d.lb_status.text()
-        assert all(not b.isEnabled() for b in (d.btn_settings,d.btn_news,d.btn_weekend,d.btn_halt))
-        assert not d.tv.cellWidget(0,9).isEnabled() and not d.tv.cellWidget(0,10).isEnabled()
+        assert all(b.isEnabled() for b in (d.btn_settings,d.btn_news,d.btn_weekend,d.btn_halt))
+        assert d.tv.cellWidget(0,9).isEnabled() and d.tv.cellWidget(0,10).isEnabled()
         assert d.cards[2][0].text()=='-' and d.cards[0][0].text()!='-'
         state['connected']=False;state['account_available']=False;state['positions_available']=False
         state['positions']=[];d._apply(state)
@@ -89,13 +92,16 @@ def test_qt_controls_disabled_and_offline_no_fake_values(monkeypatch):
     finally:d.close()
 
 
-def test_real_qt_paint_with_chart(monkeypatch):
+def test_real_qt_paint_with_chart(tmp_path,monkeypatch):
     import os
     os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
     from PySide6.QtWidgets import QApplication
     import cc_qtdashboard as Q
     app=QApplication.instance() or QApplication([])
     monkeypatch.setattr(Q.Dash,'_poll_loop',lambda self:None)
+    from cc_s4_schedule import DashboardDraft,ScheduleStore
+    monkeypatch.setattr(Q,'DashboardDraft',lambda _path:DashboardDraft(tmp_path/'draft.json'))
+    monkeypatch.setattr(Q,'ScheduleStore',lambda _path:ScheduleStore(tmp_path/'schedule.json'))
     d=Q.Dash();d.show()
     try:
         s=Monitor(FakeMT5()).status();d.snap=s;d.active_port=8082;d._ui_engine_ok=True
@@ -151,3 +157,96 @@ def test_bad_update_package_and_traversal_fail_closed(tmp_path):
     with pytest.raises(ValueError):U.install_zip(bio.getvalue(),tmp_path)
     assert old.read_text()=='old' and not (tmp_path/'escape').exists()
     with pytest.raises((ValueError,zipfile.BadZipFile)):U.install_zip(b'not zip',tmp_path)
+
+
+def test_draft_store_persistence_validation_and_corrupt_fail_closed(tmp_path):
+    import pytest
+    from cc_s4_schedule import DashboardDraft
+    path=tmp_path/'draft.json';d=DashboardDraft(path);s=d.snapshot()
+    s['power']=True;s['pairs']['XAUUSDM']={'enabled':True,'lot':'0.01'}
+    s['parameters']='EMA rules will be specified later';s['telegram']={'token':'example','chat_id':'123'}
+    d.save(s);assert DashboardDraft(path).snapshot()==s
+    s['pairs']['XAUUSDM']['lot']='nan'
+    with pytest.raises(ValueError):d.save(s)
+    assert DashboardDraft(path).snapshot()['pairs']['XAUUSDM']['lot']=='0.01'
+    path.write_text('invalid')
+    bad=DashboardDraft(path)
+    with pytest.raises(ValueError):bad.save(s)
+    assert path.read_text()=='invalid'
+
+
+def test_schedule_save_and_old_file_reuse_without_entry(tmp_path):
+    from cc_s4_schedule import ScheduleStore
+    path=tmp_path/'s4_schedule.json';s=ScheduleStore(path);snap=s.snapshot();d=snap['data']
+    d['news']={'start':'2026-10-01','end':'2026-10-31','events':[{'date':'2026-10-09','time':'19:30','currency':'USD','title':'Testing'}]}
+    d['weekend']=[{'symbol':'XAUUSD','always_open':False,'close_day':4,'close_time':'22:00','open_day':0,'open_time':'05:00'}]
+    result=s.save(d,snap['revision']);assert not result['trading_active']
+    assert ScheduleStore(path).snapshot()['data']==d
+
+
+def test_qt_draft_controls_survive_restart_without_orders(tmp_path,monkeypatch):
+    import os
+    os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+    from PySide6.QtWidgets import QApplication
+    import cc_qtdashboard as Q
+    from cc_s4_schedule import DashboardDraft,ScheduleStore
+    app=QApplication.instance() or QApplication([])
+    monkeypatch.setattr(Q.Dash,'_poll_loop',lambda self:None)
+    monkeypatch.setattr(Q.Dash,'_tf_refresh',lambda *_:None)
+    monkeypatch.setattr(Q,'DashboardDraft',lambda _:DashboardDraft(tmp_path/'draft.json'))
+    monkeypatch.setattr(Q,'ScheduleStore',lambda _:ScheduleStore(tmp_path/'schedule.json'))
+    api=FakeMT5();state=Monitor(api).status();d=Q.Dash();d.snap=state;d.active_port=8082;d._ui_engine_ok=True
+    try:
+        d._apply(state)
+        d.tv.cellWidget(0,9).click()
+        assert d.draft.snapshot()['pairs']['XAUUSDM']['enabled']
+        d.tv.cellWidget(0,9).click()
+        assert not d.draft.snapshot()['pairs']['XAUUSDM']['enabled']
+        d.tv.cellWidget(0,9).click()
+        assert d.draft.snapshot()['pairs']['XAUUSDM']['enabled']
+        d.cmb_syms.setCurrentText('XAUUSDm');d.ent_lot.setText('0.01');d._apply_lot()
+        assert d.draft.snapshot()['pairs']['XAUUSDM']['lot']=='0.01'
+        d.btn_halt.click();assert d.btn_halt.text()=='DRAFT ON'
+        d._main_switch_offline();assert d.btn_halt.isEnabled() and d.btn_halt.text()=='DRAFT ON'
+        assert not api.orders
+    finally:d.close()
+    d2=Q.Dash()
+    try:
+        assert d2.draft.snapshot()['power'] and d2.draft.snapshot()['pairs']['XAUUSDM']['lot']=='0.01'
+        d2._all_off();assert not d2.draft.snapshot()['pairs']['XAUUSDM']['enabled']
+    finally:d2.close()
+
+
+def test_qt_schedule_and_settings_editors_save_draft_only(tmp_path,monkeypatch):
+    import os
+    os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+    from PySide6.QtWidgets import QApplication,QDialog,QLineEdit,QTextEdit,QPushButton
+    import cc_qtdashboard as Q
+    from cc_s4_schedule import DashboardDraft,ScheduleStore
+    app=QApplication.instance() or QApplication([])
+    monkeypatch.setattr(Q.Dash,'_poll_loop',lambda self:None)
+    monkeypatch.setattr(Q,'DashboardDraft',lambda _:DashboardDraft(tmp_path/'draft.json'))
+    monkeypatch.setattr(Q,'ScheduleStore',lambda _:ScheduleStore(tmp_path/'schedule.json'))
+    d=Q.Dash()
+    def auto_save(dlg):
+        lines=dlg.findChildren(QLineEdit);text=dlg.findChildren(QTextEdit)
+        if 'NEWS' in dlg.windowTitle():
+            lines[0].setText('2026-10-01');lines[1].setText('2026-10-31')
+            text[0].setPlainText('2026-10-09 | 19:30 | USD | Test')
+        elif 'WEEKEND' in dlg.windowTitle():
+            text[0].setPlainText('XAUUSD | JUMAT | 22:00 | SENIN | 05:00\nBTCUSD | 24/7')
+        else:
+            text[0].setPlainText('Catatan untuk strategi mendatang')
+            lines[0].setText('example-token');lines[1].setText('123')
+        save=next(x for x in dlg.findChildren(QPushButton) if x.text()=='SIMPAN DRAFT')
+        save.click()
+        assert dlg.result()==QDialog.Accepted
+        return dlg.result()
+    monkeypatch.setattr(QDialog,'exec',auto_save)
+    try:
+        d._edit_schedule('news');d._edit_schedule('weekend');d._open_settings()
+        assert ScheduleStore(tmp_path/'schedule.json').snapshot()['data']['news']['events'][0]['currency']=='USD'
+        assert len(ScheduleStore(tmp_path/'schedule.json').snapshot()['data']['weekend'])==2
+        d2=DashboardDraft(tmp_path/'draft.json').snapshot()
+        assert d2['parameters']=='Catatan untuk strategi mendatang' and d2['telegram']['token']=='example-token'
+    finally:d.close()

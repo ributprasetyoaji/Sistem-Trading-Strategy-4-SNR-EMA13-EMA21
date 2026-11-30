@@ -8,6 +8,8 @@ Sumber data: http://127.0.0.1:8082/api/status (S4).
 Dependensi: PySide6-Essentials (fallback Tk: cc_tkdashboard.py).
 """
 import json
+import os
+from cc_s4_schedule import ScheduleStore, DashboardDraft
 import math
 import re
 import sys
@@ -1645,6 +1647,9 @@ class Dash(QWidget):
         self.ports = list(ports or PORTS)
         self.shot = shot
         self.client = EngineClient()
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.draft = DashboardDraft(os.path.join(root, "data", "dashboard_draft.json"))
+        self.schedule = ScheduleStore(os.path.join(root, "data", "s4_schedule.json"))
         self.active_port = None
         self.snap = {}
         self.need_auth = False
@@ -1675,8 +1680,9 @@ class Dash(QWidget):
         self._tg_generation = 0
         self._build()
         for control in (self.btn_settings, self.btn_news, self.btn_weekend, self.btn_halt):
-            control.setEnabled(False)
-            control.setToolTip("Tidak tersedia — dashboard hanya memantau")
+            control.setEnabled(True)
+            control.setToolTip("DRAFT lokal saja — tidak mengaktifkan trading")
+        self._refresh_draft_power()
         self.thr = threading.Thread(target=self._poll_loop, daemon=True)
         self.thr.start()
 
@@ -1823,7 +1829,7 @@ class Dash(QWidget):
         self.menu_developer = popup(self.btn_developer, dev_panel)
 
         self.btn_settings = button("PENGATURAN", "settings")
-        self.btn_settings.setToolTip("Pengaturan dan status Telegram S4")
+        self.btn_settings.setToolTip("Parameter dan Telegram sebagai draft lokal")
         self.btn_settings.clicked.connect(self._open_settings)
         # Belum ada status terverifikasi saat dashboard baru dibuka.
         self.btn_halt = QPushButton("OFFLINE")
@@ -2072,7 +2078,8 @@ class Dash(QWidget):
                             "background:transparent;" % GOLD)
         lotrow.addWidget(lb_lm)
         self.cmb_syms = QComboBox()
-        self.cmb_syms.setEnabled(False)
+        self.cmb_syms.setEditable(True)
+        self.cmb_syms.setToolTip("Nama simbol broker — draft saja")
         self.cmb_syms.setMinimumWidth(110)
         self.cmb_syms.setStyleSheet(
             "QComboBox{background:#0a0f1e;color:#e8c574;border:1px solid "
@@ -2081,8 +2088,7 @@ class Dash(QWidget):
             "color:#e8c574;}")
         lotrow.addWidget(self.cmb_syms)
         self.ent_lot = QLineEdit()
-        self.ent_lot.setPlaceholderText("Strategi kosong")
-        self.ent_lot.setEnabled(False)
+        self.ent_lot.setPlaceholderText("Lot draft, contoh 0.01")
         self.ent_lot.setFixedWidth(110)
         self.ent_lot.setStyleSheet(
             "QLineEdit{background:#0a0f1e;color:#ffd270;border:1px solid "
@@ -2091,14 +2097,13 @@ class Dash(QWidget):
         lotrow.addWidget(self.ent_lot)
         btn_lot = QPushButton("ISI LOT LALU ENTER")
         btn_lot.setObjectName("tabbtn")
-        btn_lot.setEnabled(False)
+        btn_lot.setToolTip("Simpan lot sebagai draft lokal")
         btn_lot.setCursor(Qt.PointingHandCursor)
         btn_lot.clicked.connect(self._apply_lot)
         lotrow.addWidget(btn_lot)
         btn_alloff = QPushButton("SEMUA OFF")
         btn_alloff.setObjectName("tabbtn")
-        btn_alloff.setEnabled(False)
-        btn_alloff.setToolTip("Tidak tersedia — dashboard hanya memantau")
+        btn_alloff.setToolTip("Semua switch draft OFF; tidak mengubah posisi")
         btn_alloff.setCursor(Qt.PointingHandCursor)
         btn_alloff.clicked.connect(self._all_off)
         lotrow.addWidget(btn_alloff)
@@ -2277,7 +2282,7 @@ class Dash(QWidget):
             if it1 is None:
                 return
             sym = it1.text()
-            self._toggle_sw(sym, not self._sw_map.get(sym, False))
+            self._toggle_sw(sym, not self._sw_map.get(sym.upper(), False))
             return
         it = self.tv.item(row, 1)
         if it:
@@ -2287,14 +2292,21 @@ class Dash(QWidget):
                 self._apply(self.snap)
 
     def _toggle_sw(self, sym, on, btn=None):
-        """Nonaktif pada dashboard monitoring."""
-        return None
+        try:
+            sym=str(sym or '').strip().upper()
+            d=self.draft.snapshot();row=d['pairs'].setdefault(sym,{'enabled':False,'lot':''})
+            row['enabled']=bool(on);self.draft.save(d)
+            self._sw_map[sym]=bool(on)
+            if btn is not None:
+                btn.setText('ON' if on else 'OFF');btn.setStyleSheet(_SW_ON if on else _SW_OFF)
+            self._set_lot_info('SW %s tersimpan sebagai DRAFT — tidak trading' % sym, AMBER)
+        except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e), RED)
 
     def _sync_lot_panel(self, sym):
         """v4.39 (user): klik pair di tabel -> panel LOT MANUAL otomatis
         pindah ke pair itu (tak perlu cari di dropdown lagi); isian lot
         terisi nilai pair tersebut (kosong = AUTO)."""
-        sym = str(sym or "").upper()
+        sym = str(sym or "")
         try:
             idx = self.cmb_syms.findText(sym)
             if idx >= 0:
@@ -2302,7 +2314,7 @@ class Dash(QWidget):
         except Exception:
             pass
         try:
-            lot = float(self._lot_map.get(sym, 0) or 0)
+            lot = float(self._lot_map.get(sym.upper(), 0) or 0)
             self.ent_lot.setText(("%g" % lot) if lot > 0 else "")
         except Exception:
             pass
@@ -2327,17 +2339,26 @@ class Dash(QWidget):
         self.cmb_syms.blockSignals(True)
         self.cmb_syms.clear()
         self.cmb_syms.addItems(syms)
-        if cur in syms:
+        if cur:
             self.cmb_syms.setCurrentText(cur)
         self.cmb_syms.blockSignals(False)
 
     def _apply_lot(self):
-        """Nonaktif pada dashboard monitoring."""
-        return None
+        try:
+            sym=self.cmb_syms.currentText().strip().upper();lot=self.ent_lot.text().strip()
+            d=self.draft.snapshot();d['pairs'].setdefault(sym,{'enabled':False,'lot':''})['lot']=lot
+            self.draft.save(d);self._lot_map[sym]=float(lot) if lot else 0
+            self._set_lot_info('LOT %s disimpan sebagai DRAFT; belum divalidasi broker' % sym, AMBER)
+            if self.snap:self._apply(self.snap)
+        except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e),RED)
 
     def _all_off(self):
-        """Nonaktif pada dashboard monitoring."""
-        return None
+        try:
+            d=self.draft.snapshot()
+            for p in d['pairs'].values():p['enabled']=False
+            self.draft.save(d);self._set_lot_info('Semua switch DRAFT OFF', AMBER)
+            if self.snap:self._apply(self.snap)
+        except (ValueError,OSError) as e:self._set_lot_info('GAGAL: '+str(e), RED)
 
     def _all_off_bg(self):
         """Nonaktif pada dashboard monitoring."""
@@ -2352,16 +2373,89 @@ class Dash(QWidget):
         return None
 
     def _edit_lot(self, sym, cur, btn=None):
-        """Nonaktif pada dashboard monitoring."""
-        return None
+        value,ok=QInputDialog.getText(self,'LOT DRAFT','Lot untuk %s (tidak membuka order):' % sym, text=str(cur) if cur else '')
+        if ok:
+            self.cmb_syms.setCurrentText(sym);self.ent_lot.setText(value);self._apply_lot()
 
     def _edit_schedule(self, kind):
-        """Nonaktif pada dashboard monitoring."""
-        return None
+        """Editor penyimpanan draft saja. Tidak dipakai engine trading."""
+        snapshot=self.schedule.snapshot()
+        if snapshot.get("error"):
+            QMessageBox.warning(self,"JADWAL","File jadwal rusak; tidak akan ditimpa.")
+            return
+        data=snapshot['data']; revision=snapshot['revision']
+        dlg=QDialog(self);dlg.setWindowTitle("SCHEDULE " + kind.upper() + " — DRAFT")
+        dlg.resize(650,500)
+        dlg.setStyleSheet("QDialog{background:#10101a;color:#f0f1fa;} QLabel{color:#f0f1fa;} QLineEdit,QTextEdit{background:#090b13;color:#f0f1fa;border:1px solid #3a3851;padding:5px;} QPushButton{background:#252018;color:#e8c574;border:1px solid #b9954a;padding:6px;}")
+        v=QVBoxLayout(dlg)
+        note=QLabel("DRAFT: hanya penyimpanan. Jadwal BELUM mengendalikan entry atau penutupan posisi.")
+        note.setWordWrap(True);note.setStyleSheet("color:#ffc857;font-weight:bold;");v.addWidget(note)
+        text=QTextEdit();text.setAcceptRichText(False)
+        if kind=="news":
+            v.addWidget(QLabel("Periode kalender lengkap (tanggal WIB, YYYY-MM-DD)"))
+            dates=QHBoxLayout();start=QLineEdit(data['news']['start']);end=QLineEdit(data['news']['end'])
+            start.setPlaceholderText("Dari: YYYY-MM-DD");end.setPlaceholderText("Sampai: YYYY-MM-DD")
+            dates.addWidget(start);dates.addWidget(end);v.addLayout(dates)
+            info=QLabel("""Satu news per baris: tanggal | jam WIB | mata uang | nama
+Contoh: 2026-10-01 | 19:30 | USD | Data ekonomi
+Kosong berarti tidak ada news yang Anda masukkan, bukan bukti kalender lengkap.""")
+            text.setPlainText("\n".join("%s | %s | %s | %s"%(x['date'],x['time'],x['currency'],x['title']) for x in data['news']['events']))
+        else:
+            info=QLabel("""Satu pair per baris: PAIR | HARI TUTUP | JAM | HARI BUKA | JAM
+Contoh: XAUUSD | JUMAT | 22:00 | SENIN | 05:00
+Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
+            days=('SENIN','SELASA','RABU','KAMIS','JUMAT','SABTU','MINGGU')
+            text.setPlainText("\n".join(x['symbol']+' | 24/7' if x['always_open'] else '%s | %s | %s | %s | %s'%(x['symbol'],days[x['close_day']],x['close_time'],days[x['open_day']],x['open_time']) for x in data['weekend']))
+        info.setWordWrap(True);v.addWidget(info);v.addWidget(text,1)
+        status=QLabel("");status.setWordWrap(True);v.addWidget(status)
+        save=QPushButton("SIMPAN DRAFT");v.addWidget(save)
+        def do_save():
+            try:
+                lines=[x.strip() for x in text.toPlainText().splitlines() if x.strip()]
+                if kind=="news":
+                    events=[]
+                    for line in lines:
+                        fields=[x.strip() for x in line.split('|')]
+                        if len(fields)!=4: raise ValueError("Format news harus 4 kolom dipisah |")
+                        events.append(dict(zip(('date','time','currency','title'),fields)))
+                    data['news']={'start':start.text().strip(),'end':end.text().strip(),'events':events}
+                else:
+                    rows=[]
+                    for line in lines:
+                        fields=[x.strip() for x in line.split('|')]
+                        if len(fields)==2 and fields[1].upper()=='24/7':
+                            rows.append({'symbol':fields[0],'always_open':True,'close_day':0,'close_time':'00:00','open_day':0,'open_time':'00:00'})
+                        elif len(fields)==5:
+                            rows.append({'symbol':fields[0],'always_open':False,'close_day':days.index(fields[1].upper()),'close_time':fields[2],'open_day':days.index(fields[3].upper()),'open_time':fields[4]})
+                        else: raise ValueError("Format weekend harus 5 kolom atau PAIR | 24/7")
+                    data['weekend']=rows
+                self.schedule.save(data,revision)
+                dlg.accept()
+            except (ValueError,TypeError,KeyError,OSError) as e:
+                status.setText("GAGAL: " + str(e))
+        save.clicked.connect(do_save);dlg.exec()
 
     def _open_settings(self):
-        """Nonaktif pada dashboard monitoring."""
-        return None
+        try:d=self.draft.snapshot()
+        except ValueError as e:QMessageBox.warning(self,'PENGATURAN',str(e));return
+        dlg=QDialog(self);dlg.setWindowTitle('PENGATURAN — DRAFT LOKAL');dlg.resize(590,480)
+        lay=QVBoxLayout(dlg)
+        note=QLabel('DRAFT SAJA: tidak mengaktifkan entry, filter, pengelolaan posisi, atau notifikasi. Token tersimpan lokal tanpa enkripsi; lindungi folder dengan izin Windows.')
+        note.setWordWrap(True);note.setStyleSheet('color:#ffc857;font-weight:bold;');lay.addWidget(note)
+        lay.addWidget(QLabel('Catatan / parameter untuk strategi mendatang (tidak dieksekusi)'))
+        params=QTextEdit();params.setPlainText(d['parameters']);lay.addWidget(params)
+        lay.addWidget(QLabel('Telegram bot token (draft lokal, opsional)'))
+        token=QLineEdit();token.setEchoMode(QLineEdit.Password);token.setText(d['telegram']['token']);lay.addWidget(token)
+        lay.addWidget(QLabel('Telegram chat ID (draft lokal, opsional)'))
+        chat=QLineEdit(d['telegram']['chat_id']);lay.addWidget(chat)
+        error=QLabel('');error.setWordWrap(True);lay.addWidget(error)
+        save=QPushButton('SIMPAN DRAFT');lay.addWidget(save)
+        def do_save():
+            try:
+                d['parameters']=params.toPlainText();d['telegram']={'token':token.text().strip(),'chat_id':chat.text().strip()}
+                self.draft.save(d);dlg.accept()
+            except (ValueError,OSError) as e:error.setText('GAGAL: '+str(e))
+        save.clicked.connect(do_save);dlg.exec()
 
     def _telegram_refresh(self):
         """Nonaktif pada dashboard monitoring."""
@@ -2391,9 +2485,20 @@ class Dash(QWidget):
         """Nonaktif pada dashboard monitoring."""
         return None
 
+    def _refresh_draft_power(self):
+        try: on=self.draft.snapshot()['power']
+        except ValueError:
+            self.btn_halt.setText('DRAFT ERROR');self.btn_halt.setToolTip('File draft rusak; tidak ditimpa');return
+        self.btn_halt.setEnabled(True)
+        self.btn_halt.setText('DRAFT ON' if on else 'DRAFT OFF')
+        self.btn_halt.setToolTip('Preferensi draft saja; entry, exit, dan proteksi tetap OFF')
+        self._set_halt_appearance('off')
+
     def _halt(self):
-        """Nonaktif pada dashboard monitoring."""
-        return None
+        try:
+            d=self.draft.snapshot();d['power']=not d['power'];self.draft.save(d)
+            self._refresh_draft_power()
+        except (ValueError,OSError) as e:QMessageBox.warning(self,'DRAFT',str(e))
 
     def _halt_bg(self, port):
         """Nonaktif pada dashboard monitoring."""
@@ -2527,12 +2632,10 @@ class Dash(QWidget):
             val.setText("-")
             sub.setText("MONITOR OFFLINE / DATA TIDAK TERSEDIA")
         self.tvp.setRowCount(0)
+        self.tv.setRowCount(0)
         for label in self.lb_post.findChildren(QLabel):
             if "POSITIONS" in label.text(): label.setText("ACTIVE POSITIONS (TIDAK TERSEDIA)")
-        self.btn_halt.setEnabled(False)
-        self.btn_halt.setText("OFFLINE")
-        self._set_halt_appearance("offline")
-        self.btn_halt.setToolTip("Status sistem tidak diketahui: engine offline")
+        self._refresh_draft_power()
         for _key, (_frame, value) in self.ch.items():
             value.setText("OFFLINE / TIDAK DIKETAHUI")
             value.setStyleSheet("color:%s;background:transparent;" % RED)
@@ -2729,10 +2832,13 @@ class Dash(QWidget):
                 stag = "WAIT"
             sc = float(r.get("score", 0) or 0)
             reg = (r.get("regime") or "-").split(" ")[0]
-            swv = "ON" if r.get("sw") else "OFF"
-            self._sw_map[r.get("symbol")] = bool(r.get("sw"))
-            ulot = float(r.get("lot") or 0.0)
-            self._lot_map[r.get("symbol")] = ulot
+            try: entry = self.draft.snapshot()['pairs'].get(str(r.get("symbol") or '').upper(), {})
+            except ValueError: entry = {}
+            sw = entry.get('enabled', False)
+            swv = "ON" if sw else "OFF"
+            self._sw_map[str(r.get("symbol") or '').upper()] = sw
+            ulot = float(entry.get('lot') or 0.0)
+            self._lot_map[str(r.get("symbol") or '').upper()] = ulot
             lotv = ("%g" % ulot) if ulot > 0 else "-"
             vals = ("%02d" % i, r.get("symbol"),
                     fmt(r.get("price"), r.get("digits", 2)), r.get("spread"),
@@ -2744,7 +2850,7 @@ class Dash(QWidget):
                     # v4.37 (user): tombol LOT -- klik = dialog isi lot
                     lotbtn = QPushButton(str(v0))
                     lotbtn.setStyleSheet(_LOT_QSS)
-                    lotbtn.setEnabled(False)
+                    lotbtn.setToolTip("Ubah lot draft, bukan order")
                     lotbtn.setCursor(Qt.PointingHandCursor)
                     lotbtn.clicked.connect(
                         lambda _c=False, s=r.get("symbol"),
@@ -2755,14 +2861,13 @@ class Dash(QWidget):
                     # v4.36 (user): tombol SW dgn BORDER -- ON hijau,
                     # OFF merah; klik tombol = toggle langsung
                     btn = QPushButton(str(v0))
-                    btn.setEnabled(False)
-                    btn.setToolTip("Tidak tersedia — dashboard hanya memantau")
-                    btn.setStyleSheet(_SW_ON if r.get("sw") else _SW_OFF)
+                    btn.setToolTip("Switch DRAFT saja, tidak mengaktifkan order")
+                    btn.setStyleSheet(_SW_ON if sw else _SW_OFF)
                     btn.setCursor(Qt.PointingHandCursor)
                     btn.clicked.connect(
                         lambda _c=False, s=r.get("symbol"),
-                        cur=bool(r.get("sw")), w=btn:
-                        self._toggle_sw(s, not cur, w))
+                        w=btn:
+                        self._toggle_sw(s, not self._sw_map.get(str(s or '').upper(), False), w))
                     self.tv.setCellWidget(r0, 9, btn)
                     continue
                 it = QTableWidgetItem(str(v0))
@@ -2898,10 +3003,7 @@ class Dash(QWidget):
         # v3.95: label tombol = STATUS (bukan aksi): jalan=ON, halt=OFF
         empty = bool(s.get("strategy_empty"))
         halted = bool(rsk.get("manual_halt"))
-        self.btn_halt.setEnabled(False)
-        self.btn_halt.setText("OFF")
-        self.btn_halt.setToolTip("Trading otomatis tidak tersedia — monitor saja")
-        self._set_halt_appearance("off")
+        self._refresh_draft_power()
         # v3.96: versi di judul window (bukti update terlihat)
         _v = str(s.get("version") or "")
         if _v and getattr(self, "_vttl", "") != _v:

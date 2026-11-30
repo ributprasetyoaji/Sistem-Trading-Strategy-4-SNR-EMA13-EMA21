@@ -1,6 +1,163 @@
-"""Retired compatibility stub: dashboard monitor-only release.
+"""Jadwal lokal S4. Penyimpanan saja; tidak mengaktifkan trading."""
+from datetime import datetime, timedelta, timezone
+import copy
+import json
+import os
+import re
+import tempfile
+import threading
 
-This file replaces the former module during overlay updates. It contains no
-strategy or execution functionality and cannot be imported.
-"""
-raise ImportError("Modul lama dinonaktifkan; hanya dashboard MT5 baca-saja tersedia.")
+WIB = timezone(timedelta(hours=7))
+SYMBOL = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
+CURRENCY = re.compile(r'^[A-Z]{3}$')
+DAYS = ('SENIN','SELASA','RABU','KAMIS','JUMAT','SABTU','MINGGU')
+EMPTY = {'news': {'start':'', 'end':'', 'events':[]}, 'weekend':[]}
+
+
+def _date(text):
+    if not isinstance(text,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',text):
+        raise ValueError('Tanggal harus YYYY-MM-DD')
+    return datetime.strptime(text,'%Y-%m-%d').date()
+
+
+def _clock(text):
+    if not isinstance(text,str) or not re.fullmatch(r'\d{2}:\d{2}',text):
+        raise ValueError('Jam harus HH:MM WIB')
+    try:return datetime.strptime(text,'%H:%M').time()
+    except ValueError:raise ValueError('Jam tidak valid')
+
+
+def validate(data):
+    if not isinstance(data,dict) or set(data)!={'news','weekend'}:
+        raise ValueError('Format jadwal tidak valid')
+    n=data['news']; w=data['weekend']
+    if not isinstance(n,dict) or set(n)!={'start','end','events'} or not isinstance(n['events'],list) or len(n['events'])>500:
+        raise ValueError('Format daftar news tidak valid')
+    start,end=n['start'],n['end']
+    if start or end:
+        a,b=_date(start),_date(end)
+        if b<a or (b-a).days>366:raise ValueError('Rentang tanggal news tidak valid')
+    elif n['events']:
+        raise ValueError('Isi rentang kalender news terlebih dahulu')
+    events=[]
+    for ev in n['events']:
+        if not isinstance(ev,dict) or set(ev)!={'date','time','currency','title'}:
+            raise ValueError('Format news tidak valid')
+        date=_date(ev['date']);_clock(ev['time']);c=ev['currency'];title=ev['title']
+        if date<a or date>b:raise ValueError('Tanggal news di luar rentang')
+        if not isinstance(c,str) or not CURRENCY.fullmatch(c):raise ValueError('Mata uang news harus 3 huruf')
+        if not isinstance(title,str) or len(title)>80 or '|' in title or any(ord(ch)<32 for ch in title):raise ValueError('Nama news tidak valid')
+        events.append(dict(ev))
+    if not isinstance(w,list) or len(w)>300:raise ValueError('Daftar weekend tidak valid')
+    result=[]; seen=set()
+    for row in w:
+        if not isinstance(row,dict) or set(row)!={'symbol','always_open','close_day','close_time','open_day','open_time'}:
+            raise ValueError('Format weekend tidak valid')
+        symbol=row['symbol']
+        if not isinstance(symbol,str) or not SYMBOL.fullmatch(symbol) or symbol.upper() in seen:raise ValueError('Pair weekend tidak valid atau duplikat')
+        seen.add(symbol.upper())
+        if not isinstance(row['always_open'],bool):raise ValueError('Status 24 jam tidak valid')
+        if not row['always_open']:
+            for k in ('close_day','open_day'):
+                if isinstance(row[k],bool) or not isinstance(row[k],int) or not 0<=row[k]<=6:raise ValueError('Hari weekend tidak valid')
+            _clock(row['close_time']);_clock(row['open_time'])
+            close=row['close_day']*1440+int(row['close_time'][:2])*60+int(row['close_time'][3:])
+            op=row['open_day']*1440+int(row['open_time'][:2])*60+int(row['open_time'][3:])
+            span=(op-close)%(7*1440)
+            if not span or span+120>=7*1440:raise ValueError('Jadwal weekend tidak valid')
+        else:
+            if row['close_day']!=0 or row['open_day']!=0 or row['close_time']!='00:00' or row['open_time']!='00:00':
+                raise ValueError('Data 24 jam tidak valid')
+        result.append(dict(row))
+    return {'news':{'start':start,'end':end,'events':events},'weekend':result}
+
+
+class ScheduleStore:
+    """Pembaruan atomik, memakai revisi agar tidak menimpa perubahan lain."""
+    def __init__(self,path='data/s4_schedule.json'):
+        self.path=path;self.lock=threading.RLock();self.revision=0
+        self.data=copy.deepcopy(EMPTY);self.error=False
+        try:
+            with open(path,encoding='utf-8') as f: obj=json.load(f)
+            if not isinstance(obj,dict) or set(obj)!={'revision','data'} or isinstance(obj['revision'],bool) or not isinstance(obj['revision'],int) or obj['revision']<0:
+                raise ValueError('File tidak valid')
+            self.data=validate(obj['data']);self.revision=obj['revision']
+        except FileNotFoundError:pass
+        except (OSError,ValueError,TypeError,KeyError):self.error=True
+    def snapshot(self):
+        with self.lock:return {'revision':self.revision,'data':copy.deepcopy(self.data),'error':self.error,'trading_active':False}
+    def save(self,data,revision):
+        with self.lock:
+            if self.error:raise ValueError('File jadwal rusak; tidak ditimpa')
+            if isinstance(revision,bool) or not isinstance(revision,int) or revision!=self.revision:raise ValueError('Jadwal berubah; muat ulang')
+            clean=validate(data);rev=self.revision+1
+            parent=os.path.dirname(os.path.abspath(self.path));os.makedirs(parent,exist_ok=True);tmp=None
+            try:
+                with tempfile.NamedTemporaryFile('w',dir=parent,encoding='utf-8',prefix='.jadwal_',delete=False) as f:
+                    tmp=f.name;json.dump({'revision':rev,'data':clean},f,ensure_ascii=False,allow_nan=False)
+                    f.flush();os.fsync(f.fileno())
+                os.replace(tmp,self.path);tmp=None
+            finally:
+                if tmp:
+                    try:os.unlink(tmp)
+                    except OSError:pass
+            self.data=clean;self.revision=rev
+            return self.snapshot()
+
+
+class DashboardDraft:
+    """Settings storage only: never read by the MT5 monitor or an order engine.
+
+    Telegram credentials are stored as plaintext local draft. Protect the folder
+    using operating-system permissions. No notification is sent by this module.
+    """
+    def __init__(self,path='data/dashboard_draft.json'):
+        self.path=path;self.lock=threading.RLock();self.error=False
+        self.data={'version':1,'power':False,'pairs':{},'parameters':'',
+                   'telegram':{'token':'','chat_id':''}}
+        try:
+            with open(path,encoding='utf-8') as f: data=json.load(f)
+            self.data=self._validate(data)
+        except FileNotFoundError:pass
+        except (OSError,ValueError,TypeError,KeyError):self.error=True
+
+    def _validate(self,data):
+        from decimal import Decimal,InvalidOperation
+        if not isinstance(data,dict) or set(data)!={'version','power','pairs','parameters','telegram'} or type(data['version']) is not int or data['version']!=1 or type(data['power']) is not bool:
+            raise ValueError('Draft tidak valid')
+        if not isinstance(data['pairs'],dict) or len(data['pairs'])>500:raise ValueError('Daftar pair tidak valid')
+        for sym,row in data['pairs'].items():
+            if not isinstance(sym,str) or not SYMBOL.fullmatch(sym) or not isinstance(row,dict) or set(row)!={'enabled','lot'} or type(row['enabled']) is not bool or not isinstance(row['lot'],str):
+                raise ValueError('Data pair tidak valid')
+            if row['lot']:
+                try:n=Decimal(row['lot'])
+                except InvalidOperation:raise ValueError('Lot tidak valid')
+                if not n.is_finite() or n<=0 or n>100000:raise ValueError('Lot harus positif')
+        if not isinstance(data['parameters'],str) or len(data['parameters'])>20000:raise ValueError('Parameter terlalu panjang')
+        t=data['telegram']
+        if not isinstance(t,dict) or set(t)!={'token','chat_id'} or any(not isinstance(t[k],str) or len(t[k])>256 for k in t):raise ValueError('Pengaturan Telegram tidak valid')
+        return copy.deepcopy(data)
+
+    def snapshot(self):
+        with self.lock:
+            if self.error:raise ValueError('File draft rusak; tidak akan ditimpa')
+            return copy.deepcopy(self.data)
+
+    def save(self,data):
+        with self.lock:
+            if self.error:raise ValueError('File draft rusak; tidak akan ditimpa')
+            clean=self._validate(data)
+            parent=os.path.dirname(os.path.abspath(self.path));os.makedirs(parent,exist_ok=True);tmp=None
+            try:
+                with tempfile.NamedTemporaryFile('w',dir=parent,encoding='utf-8',prefix='.draft_',delete=False) as f:
+                    tmp=f.name
+                    try:os.chmod(tmp,0o600)
+                    except OSError:pass
+                    json.dump(clean,f,ensure_ascii=False,allow_nan=False);f.flush();os.fsync(f.fileno())
+                os.replace(tmp,self.path);tmp=None
+            finally:
+                if tmp:
+                    try:os.unlink(tmp)
+                    except OSError:pass
+            self.data=clean
+            return self.snapshot()
