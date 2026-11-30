@@ -49,7 +49,7 @@ class Monitor:
     def status(self):
         with self.lock:
             now=time.time()
-            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.86-s4-signal-preview',
+            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.87-s4-signal-preview',
                  'ts':time.strftime('%Y-%m-%d %H:%M:%S'), 'ts_epoch':now,
                  'ts_wib':time.strftime('%Y-%m-%d %H:%M:%S',time.gmtime(now+25200)),
                  'terminal':'MT5','mode':'OFFLINE','connected':False,'risk':{'trade_on':False},

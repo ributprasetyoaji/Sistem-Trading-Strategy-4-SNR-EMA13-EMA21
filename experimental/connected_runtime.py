@@ -46,7 +46,8 @@ class ConnectedRuntime:
         if self.journal_path.is_symlink():raise ValueError('JOURNAL_TIDAK_AMAN')
         journal=DemoJournal(self.journal_path,config['server'],config['login'],config['magic'])
         # Opening is explicit and read-only here. Never silently create a journal
-        # or infer a trustworthy daily-equity baseline from a running account.
+        # or infer a trustworthy S4 P&L baseline from a running account.
+        # No broker-verified S4 guard is attached; new entries fail closed.
         con=journal._connect();con.rollback();con.close()
         return DemoEngine(self.monitor.api,data_dir=self.monitor.data_dir,journal=journal,limits=limits,enabled=True)
 

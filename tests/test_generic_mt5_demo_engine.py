@@ -5,11 +5,12 @@ from pathlib import Path
 from types import SimpleNamespace as N
 import pytest
 root=Path(__file__).resolve().parents[1]
-sys.path[:0]=[str(root/'python'),str(root/'experimental')]
+sys.path[:0]=[str(root),str(root/'python'),str(root/'experimental')]
 from cc_s4_schedule import DashboardDraft,ScheduleStore,WIB
 from demo_order_journal import DemoJournal
 import mt5_demo_engine as M
 from mt5_demo_engine import DemoEngine, DemoWorker, Limits, Candidate
+from experimental.entry2_daily_ledger import SimulationLedger,ExperimentalS4DailyGuard
 
 class MT5Fake:
     ACCOUNT_TRADE_MODE_DEMO=0;ACCOUNT_TRADE_MODE_REAL=2;ACCOUNT_MARGIN_MODE_RETAIL_HEDGING=2
@@ -24,6 +25,7 @@ class MT5Fake:
         self.tick=N(bid=2000.,ask=2000.2,time=int(time.time()))
         self.positions=[];self.pending=[];self.deals={};self.send_count=0;self.behavior='done'
         self.last_request=None;self.check_allowed=True
+        self.s4_realized='0';self.s4_floating='0';self.s4_complete=True
     def terminal_info(self):return copy.copy(self.term)
     def account_info(self):return copy.copy(self.account)
     def positions_get(self,**kw):return tuple(copy.deepcopy(p) for p in self.positions if not kw or p.ticket==kw.get('ticket'))
@@ -61,9 +63,14 @@ def setup(tmp, enabled=True):
     v['weekend']=[{'symbol':'XAUUSDm','always_open':True,'close_day':0,'close_time':'00:00','open_day':0,'open_time':'00:00'}]
     s.save(v,0,news_confirmed=True)
     j=DemoJournal.bootstrap_new(tmp/'demo.sqlite','FAKE','123',8455001)
-    b=MT5Fake();limits=Limits('20','100','0.5','50',3,15,10)
-    engine=DemoEngine(b,data_dir=tmp,journal=j,limits=limits,enabled=enabled)
-    engine.set_daily_reference(datetime.now(WIB).strftime('%Y-%m-%d'),'1000')
+    b=MT5Fake();limits=Limits('20','100','0.5','45',3,15,10)
+    ledger=SimulationLedger(tmp/'s4_fake_ledger.sqlite',server='FAKE',login='123',currency='USD',magic=8455001)
+    midnight=datetime.now(WIB).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
+    ledger.set_midnight_reference(timestamp=midnight,realized=0,floating=0,complete=True,verified_midnight=True)
+    def collector(*,account,journal_identity,now):
+        return {'identity':('FAKE','123','USD','8455001'),'timestamp':now,'realized':b.s4_realized,'floating':b.s4_floating,'complete':b.s4_complete}
+    guard=ExperimentalS4DailyGuard(ledger,collector)
+    engine=DemoEngine(b,data_dir=tmp,journal=j,limits=limits,enabled=enabled,s4_daily_guard=guard)
     return engine,b
 
 SIG=Candidate('new-signal','XAUUSDm','BUY','1995','2010')
@@ -132,7 +139,7 @@ def test_guards_before_sending_on_fake(tmp_path,fake_only,case):
 def test_unverified_entry_stays_unresolved_across_restart_no_retry(tmp_path,fake_only,behavior):
     e,b=setup(tmp_path);b.behavior=behavior;r=e.enter(SIG)
     assert not r['ok'] and r['attempted'] and b.send_count==1,(behavior,r)
-    b.behavior='done';e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True)
+    b.behavior='done';e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True,s4_daily_guard=e.s4_daily_guard)
     r=e.enter(Candidate('new','XAUUSDm','BUY','1995','2010'))
     assert not r['ok'] and b.send_count==1
 
@@ -140,7 +147,7 @@ def test_unverified_entry_stays_unresolved_across_restart_no_retry(tmp_path,fake
 def test_unverified_exit_stays_unresolved_across_restart_no_retry(tmp_path,fake_only):
     e,b=setup(tmp_path);assert e.enter(SIG)['ok'];b.behavior='timeout_close'
     r=e.close(42,reason='SIGNAL');assert not r['ok'] and r['attempted'] and b.send_count==2
-    b.behavior='done';e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True)
+    b.behavior='done';e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True,s4_daily_guard=e.s4_daily_guard)
     assert not e.enter(Candidate('next','XAUUSDm','BUY','1995','2010'))['ok'] and b.send_count==2
 
 
@@ -238,7 +245,7 @@ def test_current_news_close_not_blocked_by_missing_older_history(tmp_path,fake_o
 def test_two_engine_instances_one_fake_order_at_most(tmp_path,fake_only):
     import threading
     e,b=setup(tmp_path)
-    other=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True)
+    other=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True,s4_daily_guard=e.s4_daily_guard)
     barrier=threading.Barrier(2);out=[]
     def run(engine,candidate):barrier.wait();out.append(engine.enter(candidate))
     t1=threading.Thread(target=run,args=(e,SIG));t2=threading.Thread(target=run,args=(other,Candidate('other','XAUUSDm','BUY','1995','2010')))
@@ -269,22 +276,23 @@ def test_attempted_exit_does_not_retry_after_close_uncertainty(tmp_path,fake_onl
 
 
 def test_daily_limit_blocks_at_boundary_and_survives_restart(tmp_path,fake_only):
-    e,b=setup(tmp_path);b.account.equity=950.
-    r=e.enter(SIG);assert r['reason']=='BATAS_RUGI_HARIAN_TERCAPAI' and not r['attempted'] and b.send_count==0
-    e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True)
-    assert e.enter(SIG)['reason']=='BATAS_RUGI_HARIAN_TERCAPAI'
+    e,b=setup(tmp_path);b.s4_realized='-45'
+    r=e.enter(SIG);assert r['reason']=='BATAS_RUGI_S4_TERCAPAI' and not r['attempted'] and b.send_count==0
+    e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True,s4_daily_guard=e.s4_daily_guard)
+    assert e.enter(SIG)['reason']=='BATAS_RUGI_S4_TERCAPAI'
 
 
 def test_daily_reference_cannot_be_replaced(tmp_path,fake_only):
     e,b=setup(tmp_path);day=datetime.now(WIB).strftime('%Y-%m-%d')
-    with pytest.raises(ValueError,match='REFERENSI_HARI_SUDAH_ADA'):e.set_daily_reference(day,'900')
+    with pytest.raises(ValueError,match='REFERENSI_EQUITY_BUKAN_PNL_S4'):e.set_daily_reference(day,'900')
+    # Entire-account equity is intentionally not used for the S4 guard.
     b.account.equity=950.
-    assert e.enter(SIG)['reason']=='BATAS_RUGI_HARIAN_TERCAPAI'
+    assert e.enter(SIG)['ok'] and b.send_count==1
 
 
 def test_missing_daily_reference_blocks_entry_not_news_exit(tmp_path,fake_only):
     e,b=setup(tmp_path);assert e.enter(SIG)['ok']
-    con=e.journal._connect();con.execute('DELETE FROM daily_reference');con.commit();con.close()
+    con=e.s4_daily_guard.ledger._connect();con.execute('DELETE FROM day_state');con.close()
     s=ScheduleStore(tmp_path/'s4_schedule.json');snap=s.snapshot();data=snap['data'];event=datetime.now(WIB)+timedelta(minutes=29)
     data['news']['events']=[{'date':event.strftime('%Y-%m-%d'),'time':event.strftime('%H:%M'),'currency':'USD','title':'FAKE'}];s.save(data,snap['revision'],news_confirmed=True)
     r=e.cycle();assert r['ok'] and r['exits'][0]['ok'] and not b.positions
@@ -292,31 +300,30 @@ def test_missing_daily_reference_blocks_entry_not_news_exit(tmp_path,fake_only):
 
 
 def test_missing_daily_reference_fail_closed(tmp_path,fake_only):
-    e,b=setup(tmp_path);con=e.journal._connect();con.execute('DELETE FROM daily_reference');con.commit();con.close()
-    r=e.enter(SIG);assert r['reason']=='REFERENSI_HARI_BELUM_TERSEDIA' and b.send_count==0
+    e,b=setup(tmp_path);con=e.s4_daily_guard.ledger._connect();con.execute('DELETE FROM day_state');con.close()
+    r=e.enter(SIG);assert r['reason']=='REFERENSI_00_WIB_BELUM_TERSEDIA' and b.send_count==0
 
 
 def test_daily_loss_latches_until_new_day_even_if_equity_recovers(tmp_path,fake_only):
-    e,b=setup(tmp_path);b.account.equity=949
-    assert e.enter(SIG)['reason']=='BATAS_RUGI_HARIAN_TERCAPAI'
-    b.account.equity=1000
-    e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True)
-    assert e.enter(SIG)['reason']=='BATAS_RUGI_HARIAN_TERCAPAI' and b.send_count==0
+    e,b=setup(tmp_path);b.s4_realized='-46'
+    assert e.enter(SIG)['reason']=='BATAS_RUGI_S4_TERCAPAI'
+    b.s4_realized='0'
+    e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True,s4_daily_guard=e.s4_daily_guard)
+    assert e.enter(SIG)['reason']=='BATAS_RUGI_S4_TERCAPAI' and b.send_count==0
 
 
 def test_cycle_latches_daily_loss_even_without_candidate(tmp_path,fake_only):
-    e,b=setup(tmp_path);b.account.equity=950
-    r=e.cycle();assert not r['ok'] and r['reason']=='BATAS_RUGI_HARIAN_TERCAPAI'
-    b.account.equity=1000
-    assert e.enter(SIG)['reason']=='BATAS_RUGI_HARIAN_TERCAPAI' and b.send_count==0
+    e,b=setup(tmp_path);b.s4_realized='-45'
+    r=e.cycle();assert not r['ok'] and r['reason']=='BATAS_RUGI_S4_TERCAPAI'
+    b.s4_realized='0'
+    assert e.enter(SIG)['reason']=='BATAS_RUGI_S4_TERCAPAI' and b.send_count==0
 
 
 def test_different_journals_in_same_directory_still_one_fake_order(tmp_path,fake_only):
     import threading
     e,b=setup(tmp_path)
     j=DemoJournal.bootstrap_new(tmp_path/'other.sqlite','FAKE','123',8455001)
-    other=DemoEngine(b,data_dir=tmp_path,journal=j,limits=e.limits,enabled=True)
-    other.set_daily_reference(datetime.now(WIB).strftime('%Y-%m-%d'),'1000')
+    other=DemoEngine(b,data_dir=tmp_path,journal=j,limits=e.limits,enabled=True,s4_daily_guard=e.s4_daily_guard)
     barrier=threading.Barrier(2);out=[]
     def run(engine,candidate):barrier.wait();out.append(engine.enter(candidate))
     t1=threading.Thread(target=run,args=(e,SIG));t2=threading.Thread(target=run,args=(other,Candidate('other','XAUUSDm','BUY','1995','2010')))
@@ -325,11 +332,11 @@ def test_different_journals_in_same_directory_still_one_fake_order(tmp_path,fake
 
 
 def test_daily_rollover_requires_new_reference(tmp_path,fake_only,monkeypatch):
-    e,b=setup(tmp_path);b.account.equity=950
-    assert e.enter(SIG)['reason']=='BATAS_RUGI_HARIAN_TERCAPAI'
-    tomorrow=time.time()+86400;monkeypatch.setattr(M.time,'time',lambda:tomorrow);b.tick.time=int(tomorrow);b.account.equity=1000
-    r=e.enter(SIG);assert r['reason']=='REFERENSI_HARI_BELUM_TERSEDIA' and b.send_count==0
-    day=datetime.fromtimestamp(tomorrow,WIB).strftime('%Y-%m-%d');e.set_daily_reference(day,'1000')
+    e,b=setup(tmp_path);b.s4_realized='-45'
+    assert e.enter(SIG)['reason']=='BATAS_RUGI_S4_TERCAPAI'
+    tomorrow=time.time()+86400;monkeypatch.setattr(M.time,'time',lambda:tomorrow);b.tick.time=int(tomorrow);b.s4_realized='0'
+    r=e.enter(SIG);assert r['reason']=='REFERENSI_00_WIB_BELUM_TERSEDIA' and b.send_count==0
+    midnight=datetime.fromtimestamp(tomorrow,WIB).replace(hour=0,minute=0,second=0,microsecond=0).timestamp();e.s4_daily_guard.ledger.set_midnight_reference(timestamp=midnight,realized=0,floating=0,complete=True,verified_midnight=True)
     assert e.enter(SIG)['ok'] and b.send_count==1
 
 
@@ -388,7 +395,7 @@ def test_emergency_close_uncertainty_never_retries_blindly(tmp_path,fake_only,be
     e,b=setup(tmp_path);b.behavior=behavior
     r=e.enter(SIG)
     assert not r['ok'] and not r['emergency_exit']['ok'] and r['emergency_exit']['attempted'] and b.send_count==2
-    b.behavior='done';e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True)
+    b.behavior='done';e=DemoEngine(b,data_dir=tmp_path,journal=DemoJournal(tmp_path/'demo.sqlite','FAKE','123',8455001),limits=e.limits,enabled=True,s4_daily_guard=e.s4_daily_guard)
     assert not e.enter(Candidate('next','XAUUSDm','BUY','1995','2010'))['ok'] and b.send_count==2
     assert not e.close(42,reason='EMERGENCY')['ok'] and b.send_count==2
 

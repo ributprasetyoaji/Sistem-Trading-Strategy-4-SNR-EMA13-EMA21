@@ -1,10 +1,10 @@
-# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.86
+# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.87
 
 Aplikasi membaca akun, posisi, harga dan chart dari MT5, mengevaluasi switch pair, lot, news dan weekend, dan menjalankan worker demo eksperimental. **Sinyal Entry-2 S4 tampil sebagai simulasi; strategi belum terhubung ke eksekusi order.** Tanpa konfigurasi risiko dan jurnal yang dibuat dengan sengaja, worker hanya menunggu dan tidak mengirim transaksi. Jika dikonfigurasi, ia dapat menutup posisi S4 yang sudah terverifikasi; jalur MT5 ini belum diuji pada broker nyata. `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed=False` pada evaluator monitor hanya berarti evaluator itu tidak memberikan otorisasi; nilai tersebut **bukan saklar pemutus order pada worker**.
 
 ## Pratinjau sinyal Strategy 4
 
-Untuk pair ON yang terlihat di Market Watch dan memiliki harga mutakhir, kolom SIGNAL menampilkan BUY/SELL dari candle tutup H1/M5/M1 berdasarkan Entry-2. Label simulasi berarti **bukan order atau izin trading**; hasil indikator belum diuji paritas dengan MT5/broker. Filter OK bukan izin entry. Data chart yang kurang atau lama meniadakan sinyal. Target SL awal dalam simulasi adalah Rp270.000 per entry termasuk estimasi komisi dan swap (kurs Rp18.000/USD); ini belum menjadi SL broker dan biaya aktual dapat berbeda. Daily loss S4, SL/trailing broker dan Telegram belum terintegrasi. **Strategi selain S4 tidak diaktifkan.**
+Untuk pair ON yang terlihat di Market Watch dan memiliki harga mutakhir, kolom SIGNAL menampilkan BUY/SELL dari candle tutup H1/M5/M1 berdasarkan Entry-2. Label simulasi berarti **bukan order atau izin trading**; hasil indikator belum diuji paritas dengan MT5/broker. Filter OK bukan izin entry. Data chart yang kurang atau lama meniadakan sinyal. Target SL awal dalam simulasi adalah Rp270.000 per entry termasuk estimasi komisi dan swap (kurs Rp18.000/USD); ini belum menjadi SL broker dan biaya aktual dapat berbeda. Sumber P&L dan baseline S4 terverifikasi, SL/trailing broker dan Telegram belum terintegrasi. **Strategi selain S4 tidak diaktifkan.**
 
 ## Operasional empat menu
 
@@ -38,6 +38,10 @@ Folder `experimental` memuat simulator, diagnostik MT5 baca-saja, serta mesin or
 
 ## Runtime demo dan pengaman yang belum selesai
 
-Worker start bersama backend, tetapi ketiadaan `data/s4_demo_runtime.json` menampilkan **MENUNGGU KONFIGURASI RISIKO**. File/jurnal `data/s4_demo_runtime.sqlite` belum dibuat secara otomatis, tidak ada setup dashboard atau referensi equity harian tepercaya, dan strategi masih kosong. Nilai risiko, spread/biaya, kapasitas dan akun harus ditetapkan/diuji; jangan membuat file konfigurasi dari contoh tebakan. Tidak ada password yang diminta. Uji fungsi ini masih MT5 palsu di Linux, bukan uji Windows atau broker.
+Worker start bersama backend, tetapi ketiadaan `data/s4_demo_runtime.json` menampilkan **MENUNGGU KONFIGURASI RISIKO**. File/jurnal `data/s4_demo_runtime.sqlite` belum dibuat secara otomatis, tidak ada setup dashboard atau sumber P&L S4 dan baseline 00.00 WIB tepercaya, dan strategi masih kosong. Guard engine tidak lagi memakai equity akun; jika sumber guard S4 tidak tersedia, entry diblokir dengan `GUARD_PNL_S4_BELUM_TERSEDIA`. Jurnal equity lama tidak menjadi baseline S4. Nilai risiko, spread/biaya, kapasitas dan akun harus ditetapkan/diuji; jangan membuat file konfigurasi dari contoh tebakan. Tidak ada password yang diminta. Uji fungsi ini masih MT5 palsu di Linux, bukan uji Windows atau broker.
 
 Account switching saat `order_send`, partial fill, pemulihan posisi tanpa SL dan hasil order tidak pasti masih memiliki risiko terbuka. Pemeriksaan demo tidak memastikan terminal tak berganti ke live tepat saat pengiriman. Jangan gunakan terminal yang memiliki akses akun live; pemeriksaan ini bukan izin trading. BAT versi lama tidak diperbarui otomatis dan dapat menampilkan teks lama; salin BAT terbaru secara manual tanpa menghapus data.
+
+## Guard harian khusus S4
+
+Mesin demo tidak lagi memakai perubahan equity seluruh akun sebagai batas rugi harian. Ambangnya adalah Rp810.000 (USD45 dengan kurs tetap Rp18.000/USD), dihitung dari perubahan P&L bersih S4 termasuk komisi dan swap terhadap baseline 00.00 WIB; setelah tersentuh, latch sampai hari berikutnya. Integrasi guard telah diuji dengan collector **palsu** dan ledger simulasi, bukan histori broker. Worker bawaan **belum memiliki collector broker terverifikasi atau baseline** sehingga entry diblokir; fungsi close news/darurat untuk posisi S4 yang tercatat tetap diupayakan terlebih dahulu jika runtime dikonfigurasi. Ini bukan jaminan close. Equity manual lama tidak digunakan untuk membuka entry.

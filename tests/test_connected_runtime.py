@@ -29,7 +29,19 @@ def configured(tmp):
     (tmp/'s4_demo_runtime.json').write_text(json.dumps(cfg))
     # Existing journal is explicitly provisioned by the test helper.
     (tmp/'demo.sqlite').rename(tmp/'s4_demo_runtime.sqlite')
+    b._fake_s4_guard=old.s4_daily_guard
     return Monitor(b,data_dir=str(tmp)),b,cfg
+
+
+@pytest.fixture(autouse=True)
+def install_fake_s4_guard_for_existing_gateway_tests(monkeypatch):
+    """Tests only: released worker does not attach any collector/guard."""
+    original=ConnectedRuntime._engine
+    def fake_engine(self):
+        engine=original(self)
+        engine.s4_daily_guard=self.monitor.api._fake_s4_guard
+        return engine
+    monkeypatch.setattr(ConnectedRuntime,'_engine',fake_engine)
 
 
 def test_missing_configuration_never_creates_or_sends(tmp_path):

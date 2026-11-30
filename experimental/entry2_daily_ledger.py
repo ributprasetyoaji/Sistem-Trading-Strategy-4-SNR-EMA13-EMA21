@@ -83,3 +83,33 @@ class SimulationLedger:
                     'broker_verified':False,'simulation_only':True}
         except Exception:con.rollback();raise
         finally:con.close()
+
+
+class ExperimentalS4DailyGuard:
+    """Injection point for S4-only P&L; collector verification is NOT implemented.
+
+    An enabled engine with this injected guard can send demo requests. The
+    collector must independently authenticate every S4 position/deal, include
+    commissions and swap, detect incomplete history and supply a verified
+    cumulative P&L snapshot. No such broker collector exists here. Therefore
+    this class is for fake tests only; the shipped worker does NOT attach it.
+    The booleans supplied by a collector are claims, not broker evidence.
+    """
+    def __init__(self, ledger, collector):
+        if type(ledger) is not SimulationLedger or not callable(collector):raise ValueError('GUARD_S4_INVALID')
+        self.ledger=ledger;self.collector=collector
+
+    def check(self, *, account, journal_identity, now):
+        if not isinstance(journal_identity,tuple) or len(journal_identity)!=3:raise ValueError('IDENTITAS_JOURNAL_INVALID')
+        server,login,magic=journal_identity
+        identity=(server,login,getattr(account,'currency',None),str(magic))
+        if identity!=self.ledger.identity or (getattr(account,'server',None),str(getattr(account,'login',None)))!=(server,login):
+            raise ValueError('IDENTITAS_GUARD_S4_TIDAK_COCOK')
+        snapshot=self.collector(account=account,journal_identity=journal_identity,now=now)
+        if not isinstance(snapshot,dict) or set(snapshot)!={'identity','timestamp','realized','floating','complete'}:raise ValueError('DATA_PNL_S4_TIDAK_LENGKAP')
+        if snapshot['identity']!=identity:raise ValueError('IDENTITAS_GUARD_S4_TIDAK_COCOK')
+        timestamp=snapshot['timestamp'];_day(timestamp)
+        if not -2<=now-timestamp<=5:raise ValueError('DATA_PNL_S4_TIDAK_MUTAKHIR')
+        result=self.ledger.observe(timestamp=timestamp,realized=snapshot['realized'],floating=snapshot['floating'],complete=snapshot['complete'])
+        if result['loss_latched']:raise ValueError('BATAS_RUGI_S4_TERCAPAI')
+        return result

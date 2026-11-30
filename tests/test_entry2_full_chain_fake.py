@@ -19,7 +19,7 @@ from experimental.mt5_demo_engine import Candidate
 from experimental.entry2_rules import evaluate
 from experimental.entry2_stop_planner import initial_plan
 from experimental.entry2_strategy_wip import Entry2Strategy
-from experimental.entry2_daily_ledger import SimulationLedger,WIB
+from experimental.entry2_daily_ledger import SimulationLedger,ExperimentalS4DailyGuard,WIB
 from cc_s4_schedule import DashboardDraft,ScheduleStore
 from test_connected_runtime import configured
 from test_entry2_rules import frames,series
@@ -53,10 +53,9 @@ def prepare(tmp,monkeypatch,*,side='BUY',baseline=True,commission='0.5',swap='-0
     midnight=datetime.fromtimestamp(now,WIB).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
     if baseline:ledger.set_midnight_reference(timestamp=midnight,realized=0,floating=0,complete=True,verified_midnight=True)
     pnl={'realized':'0','floating':'0','complete':True}
-    def fake_guard(acc):
-        status=ledger.observe(timestamp=now,realized=pnl['realized'],floating=pnl['floating'],complete=pnl['complete'])
-        if not status['allow_entry']:raise ValueError('BATAS_RUGI_S4_TERCAPAI')
-    engine._daily_guard=fake_guard
+    def fake_collector(*,account,journal_identity,now):
+        return {'identity':('FAKE','123','USD','8455001'),'timestamp':now,'realized':pnl['realized'],'floating':pnl['floating'],'complete':pnl['complete']}
+    engine.s4_daily_guard=ExperimentalS4DailyGuard(ledger,fake_collector)
     runtime._engine=lambda:engine
     # Real WIP signal provider, but still explicitly injected only in this fake
     # test: released runtime does not construct or attach it.
@@ -171,7 +170,7 @@ def test_released_default_runtime_does_not_activate_entry2(tmp_path,monkeypatch)
     # No injected provider or fake S4 ledger: this is the released constructor.
     released=ConnectedRuntime(injected.monitor)
     result=released.run_once()
-    assert result['state']=='MENUNGGU_LOGIKA_STRATEGI' and not result['strategy_attached']
+    assert result['state']=='GUARD_PNL_S4_BELUM_TERSEDIA' and not result['strategy_attached']
     assert b.send_count==0
 
 

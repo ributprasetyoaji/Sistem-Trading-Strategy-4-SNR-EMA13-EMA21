@@ -102,11 +102,11 @@ class DemoEngine:
     External terminal processes can still race account/config/position reads.
     No verified daily baseline, unknown-result recovery or broker-tested safety exists.
     """
-    def __init__(self, api, *, data_dir, journal, limits, enabled=False):
+    def __init__(self, api, *, data_dir, journal, limits, enabled=False, s4_daily_guard=None):
         if type(journal) is not DemoJournal or type(limits) is not Limits:raise TypeError('JOURNAL_ATAU_LIMIT_INVALID')
         limits.validate()
         self.api=api;self.data_dir=os.path.abspath(data_dir);self.journal=journal;self.limits=limits
-        self.enabled=enabled is True;self._lock=threading.RLock()
+        self.enabled=enabled is True;self.s4_daily_guard=s4_daily_guard;self._lock=threading.RLock()
 
     def _paths(self):
         return os.path.join(self.data_dir,'dashboard_draft.json'),os.path.join(self.data_dir,'s4_schedule.json')
@@ -168,37 +168,25 @@ class DemoEngine:
         return si,bid,ask,point,step,stops
 
     def set_daily_reference(self, day, opening_equity):
-        """Store one immutable, externally verified WIB reference per day.
-
-        This method cannot prove that opening_equity is a correct day-open
-        balance/equity. No UI or automatic broker verification exists yet.
-        """
-        if not isinstance(day,str):raise ValueError('TANGGAL_RISIKO_INVALID')
-        try:
-            parsed=datetime.strptime(day,'%Y-%m-%d')
-            if parsed.strftime('%Y-%m-%d')!=day:raise ValueError()
-        except ValueError:raise ValueError('TANGGAL_RISIKO_INVALID')
-        equity=number(opening_equity);con=self.journal._connect()
-        try:
-            if con.execute('SELECT 1 FROM daily_reference WHERE day=?',(day,)).fetchone():raise ValueError('REFERENSI_HARI_SUDAH_ADA')
-            con.execute('INSERT INTO daily_reference(day,opening_equity,stopped) VALUES(?,?,0)',(day,str(equity)))
-            con.commit()
-        except Exception:con.rollback();raise
-        finally:con.close()
+        """Old account-equity baseline cannot represent S4 P&L; never use it."""
+        raise ValueError('REFERENSI_EQUITY_BUKAN_PNL_S4')
 
     def _daily_guard(self,acc):
-        day=datetime.fromtimestamp(time.time(),WIB).strftime('%Y-%m-%d')
-        con=self.journal._connect()
-        try:
-            row=con.execute('SELECT opening_equity,stopped FROM daily_reference WHERE day=?',(day,)).fetchone()
-            if row is None:raise ValueError('REFERENSI_HARI_BELUM_TERSEDIA')
-            opening=number(row[0]);equity=number(getattr(acc,'equity',None))
-            if row[1] not in (0,1):raise ValueError('STATUS_RISIKO_INVALID')
-            if row[1] or opening-equity>=number(self.limits.max_daily_loss):
-                con.execute('UPDATE daily_reference SET stopped=1 WHERE day=?',(day,));con.commit()
-                raise ValueError('BATAS_RUGI_HARIAN_TERCAPAI')
-            con.rollback()
-        finally:con.close()
+        # No account-equity fallback. The default released worker has no S4
+        # collector: it must block new orders until one can be verified.
+        guard=self.s4_daily_guard
+        if guard is None or not callable(getattr(guard,'check',None)):
+            raise ValueError('GUARD_PNL_S4_BELUM_TERSEDIA')
+        # Exact fixed user threshold, independent of account equity. A caller
+        # cannot silently substitute a different daily limit.
+        currency=getattr(acc,'currency',None)
+        if currency=='IDR':expected=Decimal('810000')
+        elif currency=='USD':expected=Decimal('45')
+        else:raise ValueError('MATA_UANG_AKUN_TIDAK_DIDUKUNG')
+        if number(self.limits.max_daily_loss)!=expected:raise ValueError('BATAS_HARIAN_S4_TIDAK_SESUAI')
+        result=guard.check(account=acc,journal_identity=self.journal.identity,now=time.time())
+        if not isinstance(result,dict) or result.get('allow_entry') is not True or result.get('loss_latched') is not False:
+            raise ValueError('GUARD_PNL_S4_TIDAK_VALID')
 
     def _send_request_check(self,req):
         # No silent fallback to IOC: this prototype requires full-fill FOK.

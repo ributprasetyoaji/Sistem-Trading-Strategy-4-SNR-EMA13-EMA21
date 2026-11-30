@@ -22,4 +22,4 @@ Pemilihan terminal default oleh MT5 Python perlu diperiksa langsung oleh penggun
 
 ## Pratinjau Entry-2 Strategy 4
 
-Monitor dapat menampilkan sinyal Entry-2 pada pair ON, tetapi itu hanya simulasi dan tidak tersambung ke order. Modul ledger harian juga hanya simulasi tanpa data broker terverifikasi. SL, trailing, guard S4 dan Telegram belum aktif untuk order. Lihat `ENTRY2_SIMULASI_WIP.md`.
+Monitor dapat menampilkan sinyal Entry-2 pada pair ON, tetapi itu hanya simulasi dan tidak tersambung ke order. Modul ledger harian juga hanya simulasi tanpa data broker terverifikasi. SL, trailing, sumber P&L S4 terverifikasi dan Telegram belum aktif untuk order. Engine kini menolak guard equity seluruh akun dan memblokir entry bila sumber P&L S4 belum tersedia. Lihat `ENTRY2_SIMULASI_WIP.md`.
