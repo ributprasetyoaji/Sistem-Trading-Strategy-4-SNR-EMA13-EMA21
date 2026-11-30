@@ -151,3 +151,13 @@ def test_strategy_failure_does_not_fabricate_execution(tmp_path):
     def bad(*args):raise RuntimeError('fake strategy failed')
     result=ConnectedRuntime(monitor,strategy=bad).run_once()
     assert result['state']=='RUNTIME_GAGAL_TERTUTUP' and not result['engine_attached'] and b.send_count==0
+
+
+def test_fake_demo_gateway_does_not_require_telegram_credentials(tmp_path):
+    # Fake test of the generic gateway only: not the new Entry-2 automation.
+    monitor,b,cfg=configured(tmp_path)
+    data=DashboardDraft(tmp_path/'dashboard_draft.json').snapshot()
+    assert data['telegram']=={'token':'','chat_id':''}
+    runtime=ConnectedRuntime(monitor,strategy=lambda snapshot,chart:{'candidate':Candidate('no-telegram','XAUUSDm','BUY','1995','0')})
+    result=runtime.run_once()
+    assert result['state']=='SIKLUS_DEMO_SELESAI' and b.send_count==1
