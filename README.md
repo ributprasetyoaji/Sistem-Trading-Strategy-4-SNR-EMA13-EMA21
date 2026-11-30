@@ -25,5 +25,9 @@ Proses berjalan berkala saat engine hidup sekalipun dashboard ditutup. UI dapat 
 
 1. Tutup proses/dashboard S4 lama, periksa port 8082, lalu buka MT5 dan login secara manual. `MT5_PATH.txt` opsional memilih terminal.
 2. Pasang Python dan paket dengan `python -m pip install -r requirements.txt`, kemudian jalankan `MULAI_SEMUA.bat` versi monitor terbaru. BAT memeriksa pembaruan `main` ketika dimulai.
-3. Updater BAT versi lama tidak menghapus file lama atau mengganti BAT. Bila belum memakai BAT monitor baru, unduh repo dan salin program/BAT terbaru secara manual tanpa menghapus data atau kredensial lokal.
+3. Updater BAT versi lama tidak menghapus file lama atau mengganti BAT. Updater monitor 4.80 perlu dijalankan dua kali agar tiga file diagnostik/simulasi eksperimental ikut terpasang: jalankan updater, tutup proses, lalu jalankan updater lagi sebelum membuka monitor. Bila belum memakai BAT monitor baru, unduh repo dan salin program/BAT terbaru secara manual tanpa menghapus data atau kredensial lokal.
 4. Pengujian lokal menggunakan stub dan Qt offscreen; belum ada pengujian pada Windows atau akun MT5 pengguna.
+
+## Modul eksperimen (belum terhubung)
+
+Folder `experimental` berisi simulator entry/exit generik yang hanya menerima broker fiktif dan diagnostik MT5 baca-saja. Tidak ada strategi atau jalur transaksi MT5 pada modul yang berjalan. Modul tersebut bukan bukti kesiapan order demo/live dan tidak otomatis dijalankan.

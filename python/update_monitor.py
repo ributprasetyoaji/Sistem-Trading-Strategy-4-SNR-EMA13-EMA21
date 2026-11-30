@@ -1,4 +1,4 @@
-"""Optional updater: copies only monitor program files, never local data or BATs."""
+"""Optional updater: copies allowlisted monitor and isolated diagnostics, not data or BATs."""
 import io
 import os
 from pathlib import Path
@@ -12,7 +12,8 @@ PROGRAM_FILES=('command_center.py','cc_monitor_mt5.py','cc_qtdashboard.py','upda
     'backtest4.py','cc_broker.py','cc_config.py','cc_dashboard.py','cc_risk.py','cc_s4_blueprint.py',
     'cc_s4_schedule.py','cc_scanner.py','cc_selfupdate.py','cc_strategy3.py','cc_telegram_s4.py',
     'cc_tkdashboard.py','github_hist.py','market_guard.py')
-ALLOWED={'python/'+p for p in PROGRAM_FILES}|{'requirements.txt'}
+EXPERIMENTAL_FILES=('README.md','paper_engine.py','mt5_readiness_diagnostic.py')
+ALLOWED={'python/'+p for p in PROGRAM_FILES}|{'experimental/'+p for p in EXPERIMENTAL_FILES}|{'requirements.txt'}
 MAX_ZIP=20*1024*1024
 
 
@@ -44,6 +45,11 @@ def install_zip(content,root=ROOT):
         raise ValueError('Paket bukan versi monitor lengkap; tidak diperbarui')
     old={};written=[]
     try:
+        # Only this known program directory may be created; never follow a link.
+        experimental=root/'experimental'
+        if experimental.is_symlink():raise ValueError('Path lokal tidak aman')
+        experimental.mkdir(exist_ok=True)
+        if not experimental.is_dir():raise ValueError('Path lokal tidak aman')
         for rel in sorted(data):
             target=root.joinpath(*rel.split('/'))
             if target.is_symlink() or target.parent.is_symlink() or not target.parent.is_dir():raise ValueError('Path lokal tidak aman')

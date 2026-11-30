@@ -4,7 +4,7 @@
 
 `cycle` harus dipanggil oleh program lain untuk setiap siklus. Ini bukan scheduler otomatis. Ia memproses posisi fake terdaftar sebelum entry, memblokir pending hasil yang belum pasti, dan tidak langsung membuka kembali setelah close. Model memori tidak membuktikan isolasi antarpemroses, fill, SL/TP, kondisi race, atau rekonsiliasi pada broker sungguhan; tidak mengimplementasikan trailing, P&L/SL fill, daily loss, spread/komisi broker, margin, atau proteksi live.
 
-`mt5_readiness_diagnostic.py` hanya membaca MT5 yang sedang login untuk menyajikan beberapa hambatan; bukan izin trading atau pemeriksaan atomik. Ia tidak meminta/menyimpan kredensial, tidak mengubah Market Watch dan tidak mengirim transaksi. Jalankan pada Windows **setelah secara sadar menyalin cabang eksperimental dan dependensinya**, bukan dari updater main:
+`mt5_readiness_diagnostic.py` hanya membaca MT5 yang sedang login untuk menyajikan beberapa hambatan; bukan izin trading atau pemeriksaan atomik. Ia tidak meminta/menyimpan kredensial, tidak mengubah Market Watch dan tidak mengirim transaksi. Jalankan pada Windows **setelah memperbarui program dan memeriksa terminal yang dipilih**:
 
 ```
 python experimental\mt5_readiness_diagnostic.py NAMA_SIMBOL_BROKER

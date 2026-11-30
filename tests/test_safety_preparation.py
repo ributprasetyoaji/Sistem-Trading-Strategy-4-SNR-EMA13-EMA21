@@ -150,3 +150,39 @@ def test_qt_displays_same_pair_position_warning(tmp_path,monkeypatch):
         assert dash.tv.item(0,8).text()=='POSISI ADA'
         assert 'bukan izin order' in dash.tv.item(0,8).toolTip().lower()
     finally:dash.close()
+
+
+def test_updater_rejects_symlink_experimental_without_touching_data(tmp_path):
+    import io,zipfile
+    import update_monitor as U
+    root=Path(__file__).resolve().parents[1];(tmp_path/'python').mkdir();(tmp_path/'data').mkdir()
+    (tmp_path/'data'/'state').write_text('protected')
+    (tmp_path/'experimental').symlink_to(tmp_path/'data',target_is_directory=True)
+    archive=io.BytesIO()
+    with zipfile.ZipFile(archive,'w') as z:
+        for rel in U.ALLOWED:z.writestr('project-main/'+rel,(root/rel).read_bytes())
+    with pytest.raises(ValueError):U.install_zip(archive.getvalue(),tmp_path)
+    assert (tmp_path/'data'/'state').read_text()=='protected'
+    assert sorted(x.name for x in (tmp_path/'data').iterdir())==['state']
+
+
+def test_two_pass_upgrade_from_480_preserves_user_data(tmp_path):
+    import io,zipfile,importlib.util
+    import update_monitor as new
+    repo=Path(__file__).resolve().parents[1]; (tmp_path/'python').mkdir();(tmp_path/'data').mkdir()
+    old_path=repo/'tests'/'fixtures'/'update_monitor_480.py'
+    spec=importlib.util.spec_from_file_location('test_old_updater',old_path);old=importlib.util.module_from_spec(spec);spec.loader.exec_module(old)
+    (tmp_path/'data'/'state.json').write_text('saved')
+    (tmp_path/'TOKEN.txt').write_text('protected')
+    (tmp_path/'MULAI_SEMUA.bat').write_text('local')
+    archive=io.BytesIO()
+    with zipfile.ZipFile(archive,'w') as z:
+        for rel in new.ALLOWED:z.writestr('project-main/'+rel,(repo/rel).read_bytes())
+    assert old.install_zip(archive.getvalue(),tmp_path)==19
+    assert not (tmp_path/'experimental').exists()
+    spec=importlib.util.spec_from_file_location('test_installed_updater',tmp_path/'python'/'update_monitor.py');installed=importlib.util.module_from_spec(spec);spec.loader.exec_module(installed)
+    assert installed.install_zip(archive.getvalue(),tmp_path)==22
+    assert (tmp_path/'experimental'/'paper_engine.py').read_bytes()==(repo/'experimental'/'paper_engine.py').read_bytes()
+    assert (tmp_path/'data'/'state.json').read_text()=='saved'
+    assert (tmp_path/'TOKEN.txt').read_text()=='protected'
+    assert (tmp_path/'MULAI_SEMUA.bat').read_text()=='local'
