@@ -268,19 +268,8 @@ class EngineClient(object):
             return "", 0
 
     def _post(self, port, path, obj, timeout=3.0):
-        req = urllib.request.Request(
-            "http://127.0.0.1:%d%s" % (port, path),
-            data=json.dumps(obj).encode("utf-8"),
-            headers={"Content-Type": "application/json"})
-        if self.cookie:
-            req.add_header("Cookie", self.cookie)
-        try:
-            with self._opener.open(req, timeout=timeout) as r:
-                return r.read().decode("utf-8", "ignore"), r.status
-        except urllib.error.HTTPError as e:
-            return e.read().decode("utf-8", "ignore"), e.code
-        except Exception:
-            return "", 0
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def chart(self, port, sym, tf, timeout=3.0):
         """v4.49/50: candle ASLI per timeframe (M1..MN) dari engine;
@@ -290,17 +279,16 @@ class EngineClient(object):
         return body, code
 
     def pair_switch(self, port, sym, on):
-        """v4.34: toggle switch ON/OFF per pair di engine."""
-        return self._post(port, "/api/pair_switch",
-                          {"symbol": sym, "on": bool(on)})
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def pair_lot(self, port, sym, lot):
-        """Kompatibilitas: parameter lot tidak tersedia."""
-        return "", 0
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def pairs_reset(self, port):
-        """v4.42: matikan SEMUA switch pair."""
-        return self._post(port, "/api/pairs_reset", {})
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def status(self, port):
         body, code = self._get(port, "/api/status")
@@ -312,40 +300,16 @@ class EngineClient(object):
             return {"error": "offline"}
 
     def login(self, port, password):
-        data = urllib.parse.urlencode({"password": password or ""}).encode()
-        req = urllib.request.Request("http://127.0.0.1:%d/login" % port,
-                                     data=data, method="POST")
-        try:
-            with self._opener.open(req, timeout=2.5) as r:
-                sc = r.headers.get("Set-Cookie")
-                if sc:
-                    self.cookie = sc.split(";")[0].strip()
-                return True
-        except Exception:
-            return False
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def halt(self, port):
-        req = urllib.request.Request("http://127.0.0.1:%d/api/halt" % port,
-                                     data=b"", method="POST")
-        if self.cookie:
-            req.add_header("Cookie", self.cookie)
-        try:
-            with self._opener.open(req, timeout=2.5) as r:
-                return r.code == 200
-        except Exception:
-            return False
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def update_engine(self, port):
-        """v3.xx REFRESH: POST /api/update (self-update + restart)."""
-        req = urllib.request.Request("http://127.0.0.1:%d/api/update" % port,
-                                     data=b"", method="POST")
-        if self.cookie:
-            req.add_header("Cookie", self.cookie)
-        try:
-            with self._opener.open(req, timeout=60) as r:
-                return r.code == 200
-        except Exception:
-            return False
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
 
 class Sig(QObject):
@@ -1163,68 +1127,6 @@ class LED(QWidget):
         p.drawEllipse(QPointF(9, 9), 3.2, 3.2)
 
 
-def _hl2(ohlc):
-    """Rataan harga (H+L)/2 per candle -- dasar semua indikator (user)."""
-    return [(float(k[2]) + float(k[3])) / 2.0 for k in ohlc]
-
-
-def _ema_series(vals, period):
-    """EMA eksponensial (metode EXPONENTIAL, user): seed = SMA period
-    pertama; sebelum bar ke period-1 = None (belum valid)."""
-    n = len(vals)
-    if period < 1 or n < period:
-        return [None] * n
-    out = [None] * n
-    k = 2.0 / (period + 1.0)
-    prev = sum(vals[:period]) / float(period)
-    out[period - 1] = prev
-    for i in range(period, n):
-        prev = vals[i] * k + prev * (1.0 - k)
-        out[i] = prev
-    return out
-
-
-def _bb_series(vals, period=20, dev=2.1):
-    """Bollinger Bands di atas vals (user: periode 20, selisih 2.1,
-    stddev populasi spt MT5).  Return (mid, upper, lower); None sebelum
-    bar ke period-1."""
-    n = len(vals)
-    mid = [None] * n
-    up = [None] * n
-    lo = [None] * n
-    if n < period:
-        return mid, up, lo
-    for i in range(period - 1, n):
-        w = vals[i - period + 1:i + 1]
-        m = sum(w) / float(period)
-        sd = (sum((x - m) ** 2 for x in w) / float(period)) ** 0.5
-        mid[i] = m
-        up[i] = m + dev * sd
-        lo[i] = m - dev * sd
-    return mid, up, lo
-
-
-def _awesome_series(ohlc):
-    """Awesome Oscillator standar: SMA 5(HL/2) - SMA 34(HL/2).
-
-    None sampai tersedia 34 candle; dihitung pada seluruh histori sebelum
-    pemotongan viewport, sehingga zoom tidak mengubah nilai indikator.
-    """
-    vals = _hl2(ohlc)
-    out = [None] * len(vals)
-    for i in range(33, len(vals)):
-        fast = math.fsum(vals[i-4:i+1]) / 5.0
-        slow = math.fsum(vals[i-33:i+1]) / 34.0
-        out[i] = fast - slow
-    return out
-
-
-# ---- warna indikator chart (user v4.50) ----
-_EMA21_C = "#ff9f2e"      # EMA21 ORANGE
-_EMA8_C = "#128a45"       # EMA8 HIJAU TUA
-_BB_L_C = "#565b7a"       # BB upper/lower ABU-ABU TIPIS
-
-
 def _chart_x_geometry(total, zoom, width):
     """Visibilitas dan grid X bersama chart harga serta histogram AO."""
     vis = max(10, min(total, int(round(total / zoom))))
@@ -1232,12 +1134,6 @@ def _chart_x_geometry(total, zoom, width):
     step = max(1.0, (width - 56 - 8) / float(actual))
     cw = min(48.0, max(0.8, step * 0.72))
     return vis, step, cw
-
-
-def _ao_color(value, previous):
-    if previous is None or value == previous:
-        return DIM
-    return GRN if value > previous else RED
 
 
 def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None, pan_y=0.0):
@@ -1312,15 +1208,10 @@ class Chart(QWidget):
         self.zoom = 1.0             # v4.52 (user): 1.0 = lihat semua
         self.pan_y = 0.0            # pergeseran relatif terhadap tinggi viewport
         self._drag_y = None
-        self.ao_values = []
-        self.setToolTip("AO: SMA 5 dan SMA 34 pada HL/2. Scroll: zoom. "
-                        "Tahan klik kiri pada grafik harga untuk geser atas/bawah. FIT: reset.")
+        self.setToolTip("Scroll: zoom. Tahan klik kiri untuk geser atas/bawah. FIT: reset.")
 
     def _price_height(self):
-        """Ruang harga dan AO berbagi widget chart, tanpa panel baru."""
-        total = self.height()
-        ao_height = min(86, max(58, int(total * 0.24)))
-        return max(1, total - ao_height)
+        return self.height()
 
     def _reset_pan(self):
         self.pan_y = 0.0
@@ -1334,7 +1225,6 @@ class Chart(QWidget):
         if old_symbol and new_symbol and old_symbol != new_symbol:
             self._reset_pan()
         self.top = new
-        self.ao_values = _awesome_series(self.top.get("ohlc") or [])
         d = self.dash
         d.lb_chsym.setText(self.top.get("symbol", "-"))
         self.update()
@@ -1420,56 +1310,21 @@ class Chart(QWidget):
         d.lb_chpct.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
                                  "background:transparent;" % dcol.name())
         if len(ohlc) < 2:
+            d.lb_chpx.setText("-")
+            d.lb_chpct.setText("-")
             p.setPen(QColor(DIM)); p.setFont(sans(8))
             msg = top.get("chart_message") or "menunggu data candle..."
             p.drawText(QRectF(0, 0, W, H), Qt.AlignCenter, msg)
-            self._paint_awesome(p, H)
             return
         R = 56
         PW = W - R
-        # ---- v4.50 (user): INDIKATOR DI CHART, semua di rataan HL/2 --
-        # EMA13 hijau (M1-M30), EMA21 orange dan EMA8 hijau tua
-        # (semua TF M1-MN), EMA120 merah tebal (semua TF M1-MN), BB semua TF.
         tfv = getattr(self.dash, "tf", "M15") or "M15"
-        higher = tfv in ("H1", "H4", "D1", "W1", "MN")
-        srcv = _hl2(ohlc)
-        ema13 = None if higher else _ema_series(srcv, 13)
-        ema21 = _ema_series(srcv, 21)
-        ema8 = _ema_series(srcv, 8)
-        ema120 = _ema_series(srcv, 120)
-        bbm, bbu, bbl = _bb_series(srcv, 20, 2.1)
-        # v4.51 (user): BB kedua -- periode 20, SELISIH 3.000, semua TF
-        # (middle-nya = garis sama dgn BB 20/2.1 karena period & sumber
-        # sama; yang baru terlihat = pita upper/lower lebih LEBAR)
-        bbm3, bbu3, bbl3 = _bb_series(srcv, 20, 3.0)
-        # Riwayat ekstra dipakai utk warmup, bukan memadatkan chart FIT.
-        # Indikator dihitung di atas SELURUH data sebelum slice ini.
         ohlc = ohlc[-260:]
-        ema13 = ema13[-260:] if ema13 else ema13
-        ema21 = ema21[-260:] if ema21 else ema21
-        ema8 = ema8[-260:] if ema8 else ema8
-        ema120 = ema120[-260:] if ema120 else ema120
-        bbm, bbu, bbl = bbm[-260:], bbu[-260:], bbl[-260:]
-        bbm3, bbu3, bbl3 = bbm3[-260:], bbu3[-260:], bbl3[-260:]
-        # ---- v4.52 (user): ZOOM -- tampilkan hanya 'vis' candle
-        # TERAKHIR.  Indikator tetap dihitung dari SEMUA data di atas
-        # (EMA/BB kontinu), hanya jendela tampil yang dislice.
         n_full = len(ohlc)
         vis, lo, hi, step, cw = _chart_geometry(
-            ohlc, (ema13, ema21, ema8, ema120, bbm, bbu, bbl, bbu3, bbl3),
-            self.zoom, W, top.get("sl"), top.get("tp"), self.pan_y)
+            ohlc, (), self.zoom, W, top.get("sl"), top.get("tp"), self.pan_y)
         if vis < n_full:
             ohlc = ohlc[-vis:]
-        ema13 = ema13[-vis:] if ema13 else ema13
-        ema21 = ema21[-vis:] if ema21 else ema21
-        ema8 = ema8[-vis:] if ema8 else ema8
-        ema120 = ema120[-vis:] if ema120 else ema120
-        bbm = bbm[-vis:] if bbm else bbm
-        bbu = bbu[-vis:] if bbu else bbu
-        bbl = bbl[-vis:] if bbl else bbl
-        bbm3 = bbm3[-vis:] if bbm3 else bbm3
-        bbu3 = bbu3[-vis:] if bbu3 else bbu3
-        bbl3 = bbl3[-vis:] if bbl3 else bbl3
         # label % & harga terakhir ikut jendela yang terlihat
         try:
             last = float(ohlc[-1][4])
@@ -1546,42 +1401,6 @@ class Chart(QWidget):
         # v4.50 (user): garis harga cyan lama DIGANTI 5 indikator agar
         # chart bersih (gradasi area di bawah harga tetap ada).
 
-        def _poly(series, col, w0=1, dashed=False):
-            if not series:
-                return
-            pen0 = QPen(QColor(col), w0)
-            if dashed:
-                pen0.setStyle(Qt.DashLine)
-            p.setPen(pen0)
-            p.setBrush(Qt.NoBrush)
-            path = QPainterPath()
-            active = False
-            for i0 in range(n):
-                v0 = series[i0]
-                if v0 is None:
-                    active = False
-                    continue
-                pt = QPointF(4 + i0 * step + step / 2, y(v0))
-                if active:
-                    path.lineTo(pt)
-                else:
-                    path.moveTo(pt)
-                    active = True
-            p.drawPath(path)
-
-        _poly(bbm, CY, 1, dashed=True)          # BB middle BIRU putus-putus
-        _poly(bbu, _BB_L_C, 1)                  # BB upper abu-abu tipis
-        _poly(bbl, _BB_L_C, 1)                  # BB lower abu-abu tipis
-        _poly(bbm3, CY, 1, dashed=True)         # v4.51 BB(20,3.0) middle
-        _poly(bbu3, _BB_L_C, 1)                 #   upper abu tipis (lebar)
-        _poly(bbl3, _BB_L_C, 1)                 #   lower abu tipis (lebar)
-        if ema13 is not None:
-            _poly(ema13, GRN, 1)                # EMA13 HIJAU (M1-M30)
-        _poly(ema21, _EMA21_C, 1)               # EMA21 ORANGE (semua TF)
-        if ema8 is not None:
-            _poly(ema8, _EMA8_C, 1)             # EMA8 HIJAU TUA (semua TF)
-        if ema120 is not None:
-            _poly(ema120, RED, 3)               # EMA120 MERAH TEBAL (semua TF)
         p.restore()
         for val, c0, nm in ((top.get("sl"), RED, "SL"),
                             (top.get("tp"), GRN, "TP")):
@@ -1635,9 +1454,6 @@ class Chart(QWidget):
             p.setFont(sans(7))
             p.drawText(QPointF(10, H - 42), source)
         notice = top.get("chart_notice") or ""
-        if len(srcv) < 121:
-            notice = (notice + "  |  " if notice else "") + \
-                "EMA120: riwayat belum cukup (%d candle; perlu 121)" % len(srcv)
         if notice:
             p.setPen(QColor(AMBER)); p.setFont(sans(7))
             p.drawText(QPointF(10, H - 27), notice)
@@ -1670,58 +1486,7 @@ class Chart(QWidget):
             p.drawRoundedRect(QRectF(6, 6, pr, 16), 4, 4)
             p.setPen(QColor(GRN if up else RED)); p.setFont(mono(7))
             p.drawText(QPointF(14, 17), info)
-        self._paint_awesome(p, H)
 
-    def _paint_awesome(self, p, price_height):
-        """Gambar histogram di dalam area bawah widget Chart yang sama."""
-        p.save()
-        try:
-            p.translate(0, price_height)
-            W,H=self.width(),self.height()-price_height;PW=W-56
-            p.setPen(QPen(QColor("#303047"), 1));p.drawLine(QPointF(0,0),QPointF(W,0))
-            p.setFont(sans(8,True));p.setPen(QColor(GOLD))
-            p.drawText(QPointF(10,15),"AWESOME OSCILLATOR (5, 34)")
-            if len(self.ao_values) < 34:
-                p.setFont(sans(7));p.setPen(QColor(DIM))
-                p.drawText(QPointF(10,38),"Menunggu data: %d / 34 candle" % len(self.ao_values))
-                return
-            rows=self.top.get("ohlc") or []
-            n_full=min(260,len(rows))
-            vis,step,cw=_chart_x_geometry(n_full,self.zoom,W)
-            start=len(rows)-min(n_full,vis)
-            visible=self.ao_values[start:]
-            finite=[v for v in visible if v is not None and math.isfinite(v)]
-            if not finite:
-                p.setFont(sans(7));p.setPen(QColor(DIM))
-                p.drawText(QPointF(10,38),"Nilai AO belum tersedia di viewport")
-                return
-            latest=self.ao_values[-1]
-            if latest is not None and math.isfinite(latest):
-                p.setFont(mono(7,True));p.setPen(QColor(TX))
-                p.drawText(QPointF(215,15),"%+.5f" % latest)
-            lo,hi=min(min(finite),0.0),max(max(finite),0.0)
-            if hi <= lo:
-                lo,hi=-1.0,1.0
-            pad=(hi-lo)*0.08;lo-=pad;hi+=pad
-            y0,y1=22.0,float(H-7)
-            def y(value):return y0+(hi-value)*(y1-y0)/(hi-lo)
-            zero=y(0.0)
-            p.setPen(QPen(QColor("#51566b"),1));p.drawLine(QPointF(0,zero),QPointF(PW,zero))
-            p.setFont(mono(6));p.setPen(QColor(DIM))
-            p.drawText(QPointF(PW+5,zero+3),"0")
-            offset=(step-cw)/2.0
-            p.save();p.setClipRect(QRectF(0,y0,PW,y1-y0))
-            for i,value in enumerate(visible):
-                if value is None or not math.isfinite(value):
-                    continue
-                absolute=start+i
-                prev=self.ao_values[absolute-1] if absolute>0 else None
-                yy=y(value)
-                p.setPen(Qt.NoPen);p.setBrush(QColor(_ao_color(value,prev)))
-                p.drawRect(QRectF(4+i*step+offset,min(yy,zero),cw,max(1.0,abs(zero-yy))))
-            p.restore()
-        finally:
-            p.restore()
 
 
 def _power_icon(color):
@@ -1909,6 +1674,9 @@ class Dash(QWidget):
         self._ui_engine_ok = False
         self._tg_generation = 0
         self._build()
+        for control in (self.btn_settings, self.btn_news, self.btn_weekend, self.btn_halt):
+            control.setEnabled(False)
+            control.setToolTip("Tidak tersedia — dashboard hanya memantau")
         self.thr = threading.Thread(target=self._poll_loop, daemon=True)
         self.thr.start()
 
@@ -2240,7 +2008,7 @@ class Dash(QWidget):
         pl = QVBoxLayout(p)
         pl.setContentsMargins(2, 0, 2, 6)
         pl.setSpacing(3)
-        self._ptitle(pl, "MULTI-PAIR SCANNER", "\u25b2 AUTO SCAN \u2699",
+        self._ptitle(pl, "MULTI-PAIR MONITOR", "BACA SAJA",
                      ACC)
         tabs = QHBoxLayout()
         tabs.setContentsMargins(10, 0, 10, 0)
@@ -2304,6 +2072,7 @@ class Dash(QWidget):
                             "background:transparent;" % GOLD)
         lotrow.addWidget(lb_lm)
         self.cmb_syms = QComboBox()
+        self.cmb_syms.setEnabled(False)
         self.cmb_syms.setMinimumWidth(110)
         self.cmb_syms.setStyleSheet(
             "QComboBox{background:#0a0f1e;color:#e8c574;border:1px solid "
@@ -2328,6 +2097,8 @@ class Dash(QWidget):
         lotrow.addWidget(btn_lot)
         btn_alloff = QPushButton("SEMUA OFF")
         btn_alloff.setObjectName("tabbtn")
+        btn_alloff.setEnabled(False)
+        btn_alloff.setToolTip("Tidak tersedia — dashboard hanya memantau")
         btn_alloff.setCursor(Qt.PointingHandCursor)
         btn_alloff.clicked.connect(self._all_off)
         lotrow.addWidget(btn_alloff)
@@ -2394,13 +2165,13 @@ class Dash(QWidget):
         cinfo.setSpacing(2)
         vrow = QHBoxLayout()
         vrow.setSpacing(10)
-        self.lb_verdict = QLabel("WAIT")
+        self.lb_verdict = QLabel("OFF")
         self.lb_verdict.setFont(mono(12, True))
         self.lb_verdict.setStyleSheet(
             "color:%s;background:%s;border:1px solid %s;border-radius:6px;"
             "padding:2px 12px;" % (AMBER, PAN2, DIM2))
         vrow.addWidget(self.lb_verdict)
-        self.lb_score = QLabel("0%")
+        self.lb_score = QLabel("-")
         self.lb_score.setFont(mono(12, True))
         self.lb_score.setStyleSheet("color:%s;font-size:12pt;font-weight:"
                                     "bold;background:transparent;"
@@ -2408,7 +2179,7 @@ class Dash(QWidget):
         vrow.addWidget(self.lb_score)
         vrow.addStretch(1)
         cinfo.addLayout(vrow)
-        self.lb_valid = QLabel("[ STAND BY ]")
+        self.lb_valid = QLabel("[ MONITOR SAJA ]")
         self.lb_valid.setFont(sans(9, True))
         self.lb_valid.setStyleSheet("color:%s;font-size:9pt;font-weight:bold;"
                                     "background:transparent;" % DIM)
@@ -2516,19 +2287,8 @@ class Dash(QWidget):
                 self._apply(self.snap)
 
     def _toggle_sw(self, sym, on, btn=None):
-        """v4.36: toggle switch pair -- feedback instan (border hijau/
-        merah), lalu kirim ke engine (snapshot berikut menyegarkan)."""
-        self._sw_map[sym] = bool(on)
-        self.sel_sym = sym
-        self._sync_lot_panel(sym)   # v4.39: panel ikut pair yang diklik
-        if btn is not None:
-            try:
-                btn.setText("ON" if on else "OFF")
-                btn.setStyleSheet(_SW_ON if on else _SW_OFF)
-            except Exception:
-                pass
-        threading.Thread(target=self._sw_bg, args=(sym, bool(on)),
-                         daemon=True).start()
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _sync_lot_panel(self, sym):
         """v4.39 (user): klik pair di tabel -> panel LOT MANUAL otomatis
@@ -2572,249 +2332,80 @@ class Dash(QWidget):
         self.cmb_syms.blockSignals(False)
 
     def _apply_lot(self):
-        self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _all_off(self):
-        """v4.42 (user): matikan SEMUA switch -- perbaiki state tersimpan
-        yang tak diinginkan (mis. pair nyala sendiri saat testing)."""
-        threading.Thread(target=self._all_off_bg, daemon=True).start()
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _all_off_bg(self):
-        for p in self._post_ports():
-            try:
-                body, code = self.client.pairs_reset(p)
-                if code == 200:
-                    self.sig.lot.emit("SEMUA SWITCH DIMATIKAN", GRN)
-                    return
-            except Exception:
-                pass
-        self.sig.lot.emit("GAGAL reset -- engine tidak merespons", RED)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _post_ports(self):
         """Perintah hanya ke engine S4 yang telah diidentifikasi."""
         return [self.active_port] if self.active_port and self._ui_engine_ok else []
 
     def _sw_bg(self, sym, on):
-        for p in self._post_ports():
-            try:
-                body, code = self.client.pair_switch(p, sym, on)
-                if code == 200:
-                    self.sig.lot.emit(
-                        "SWITCH %s = %s TERSIMPAN" % (sym, "ON" if on
-                                                      else "OFF"), GRN)
-                    return
-            except Exception:
-                pass
-        self.sig.lot.emit("GAGAL %s -- engine tidak merespons" % sym, RED)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _edit_lot(self, sym, cur, btn=None):
-        self._set_lot_info("Strategi kosong: parameter lot belum tersedia", AMBER)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _edit_schedule(self, kind):
-        """Editor penyimpanan draft saja. Tidak dipakai engine trading."""
-        ports=self._post_ports()
-        if not ports:
-            QMessageBox.warning(self, "JADWAL", "Engine S4 belum terverifikasi. Jadwal tidak dapat dimuat atau disimpan.")
-            return
-        port=ports[0]; body,code=self.client._get(port,"/api/s4_schedule")
-        try:
-            snapshot=json.loads(body)
-            if code!=200 or snapshot.get("error") or not isinstance(snapshot.get("revision"),int): raise ValueError()
-            data=snapshot["data"]; revision=snapshot["revision"]
-        except (ValueError,TypeError,KeyError):
-            QMessageBox.warning(self,"JADWAL","Jadwal tidak tersedia atau file rusak; tidak dapat ditimpa.")
-            return
-        dlg=QDialog(self);dlg.setWindowTitle("SCHEDULE " + kind.upper() + " — DRAFT")
-        dlg.resize(650,500)
-        dlg.setStyleSheet("QDialog{background:#10101a;color:#f0f1fa;} QLabel{color:#f0f1fa;} QLineEdit,QTextEdit{background:#090b13;color:#f0f1fa;border:1px solid #3a3851;padding:5px;} QPushButton{background:#252018;color:#e8c574;border:1px solid #b9954a;padding:6px;}")
-        v=QVBoxLayout(dlg)
-        note=QLabel("DRAFT: hanya penyimpanan. Jadwal BELUM mengendalikan entry atau penutupan posisi.")
-        note.setWordWrap(True);note.setStyleSheet("color:#ffc857;font-weight:bold;");v.addWidget(note)
-        text=QTextEdit();text.setAcceptRichText(False)
-        if kind=="news":
-            v.addWidget(QLabel("Periode kalender lengkap (tanggal WIB, YYYY-MM-DD)"))
-            dates=QHBoxLayout();start=QLineEdit(data['news']['start']);end=QLineEdit(data['news']['end'])
-            start.setPlaceholderText("Dari: YYYY-MM-DD");end.setPlaceholderText("Sampai: YYYY-MM-DD")
-            dates.addWidget(start);dates.addWidget(end);v.addLayout(dates)
-            info=QLabel("""Satu news per baris: tanggal | jam WIB | mata uang | nama
-Contoh: 2026-10-01 | 19:30 | USD | Data ekonomi
-Kosong berarti tidak ada news yang Anda masukkan, bukan bukti kalender lengkap.""")
-            text.setPlainText("\n".join("%s | %s | %s | %s"%(x['date'],x['time'],x['currency'],x['title']) for x in data['news']['events']))
-        else:
-            info=QLabel("""Satu pair per baris: PAIR | HARI TUTUP | JAM | HARI BUKA | JAM
-Contoh: XAUUSD | JUMAT | 22:00 | SENIN | 05:00
-Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
-            days=('SENIN','SELASA','RABU','KAMIS','JUMAT','SABTU','MINGGU')
-            text.setPlainText("\n".join(x['symbol']+' | 24/7' if x['always_open'] else '%s | %s | %s | %s | %s'%(x['symbol'],days[x['close_day']],x['close_time'],days[x['open_day']],x['open_time']) for x in data['weekend']))
-        info.setWordWrap(True);v.addWidget(info);v.addWidget(text,1)
-        status=QLabel("");status.setWordWrap(True);v.addWidget(status)
-        save=QPushButton("SIMPAN DRAFT");v.addWidget(save)
-        def do_save():
-            try:
-                lines=[x.strip() for x in text.toPlainText().splitlines() if x.strip()]
-                if kind=="news":
-                    events=[]
-                    for line in lines:
-                        fields=[x.strip() for x in line.split('|')]
-                        if len(fields)!=4: raise ValueError("Format news harus 4 kolom dipisah |")
-                        events.append(dict(zip(('date','time','currency','title'),fields)))
-                    data['news']={'start':start.text().strip(),'end':end.text().strip(),'events':events}
-                else:
-                    rows=[]
-                    for line in lines:
-                        fields=[x.strip() for x in line.split('|')]
-                        if len(fields)==2 and fields[1].upper()=='24/7':
-                            rows.append({'symbol':fields[0],'always_open':True,'close_day':0,'close_time':'00:00','open_day':0,'open_time':'00:00'})
-                        elif len(fields)==5:
-                            rows.append({'symbol':fields[0],'always_open':False,'close_day':days.index(fields[1].upper()),'close_time':fields[2],'open_day':days.index(fields[3].upper()),'open_time':fields[4]})
-                        else: raise ValueError("Format weekend harus 5 kolom atau PAIR | 24/7")
-                    data['weekend']=rows
-                response,status_code=self.client._post(port,'/api/s4_schedule',{'revision':revision,'data':data})
-                if status_code!=200:
-                    try: msg=json.loads(response).get('error','Gagal menyimpan')
-                    except (ValueError,AttributeError): msg='Gagal menyimpan atau koneksi terputus'
-                    raise ValueError(msg)
-                dlg.accept()
-            except (ValueError,TypeError,KeyError) as e:
-                status.setText("GAGAL: " + str(e))
-        save.clicked.connect(do_save);dlg.exec()
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _open_settings(self):
-        self._tg_generation += 1
-        generation = self._tg_generation
-        self._tg_fetch_seq = 0
-        dlg = QDialog(self)
-        dlg.setWindowTitle("PENGATURAN TELEGRAM — S4")
-        dlg.resize(560, 570)
-        dlg.setMinimumWidth(460)
-        dlg.setStyleSheet("QDialog{background:#10101a;color:#f0f1fa;} QLabel{color:#f0f1fa;} QLineEdit{background:#090b13;color:#f0f1fa;border:1px solid #3a3851;border-radius:5px;padding:7px;} QPushButton{background:#252018;color:#e8c574;border:1px solid #b9954a;border-radius:5px;padding:7px;font-weight:bold;} QPushButton:disabled{color:#777;border-color:#555;}")
-        v=QVBoxLayout(dlg);v.setContentsMargins(18,16,18,16)
-        title=QLabel("PENGATURAN TELEGRAM");title.setStyleSheet("color:#e8c574;font-size:12pt;font-weight:bold;");v.addWidget(title)
-        v.addWidget(QLabel("DAFTAR SAMBUNGAN BOT"))
-        scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumHeight(130);scroll.setMaximumHeight(220)
-        scroll.setStyleSheet("QScrollArea{background:#151720;border:1px solid #625132;border-radius:5px;}")
-        container=QWidget();container.setStyleSheet("background:#151720;")
-        self._tg_list=QVBoxLayout(container);self._tg_list.setContentsMargins(6,6,6,6)
-        self._tg_list.addWidget(QLabel("BELUM ADA SAMBUNGAN"));self._tg_list.addStretch(1)
-        scroll.setWidget(container);v.addWidget(scroll)
-        v.addWidget(QLabel("TAMBAH SAMBUNGAN"))
-        v.addWidget(QLabel("NAMA SAMBUNGAN"))
-        name=QLineEdit();name.setPlaceholderText("Nama untuk mengenali sambungan");name.setMaxLength(80);v.addWidget(name)
-        v.addWidget(QLabel("TOKEN BOT"))
-        token=QLineEdit();token.setEchoMode(QLineEdit.Password);token.setPlaceholderText("Masukkan token bot");v.addWidget(token)
-        v.addWidget(QLabel("CHAT ID"))
-        chat=QLineEdit();chat.setPlaceholderText("Chat ID tujuan");v.addWidget(chat)
-        status=QLabel("MEMERIKSA STATUS...");status.setWordWrap(True);status.setStyleSheet("color:#ffc857;")
-        submit=QPushButton("SUBMIT");submit.setToolTip("Kirim satu pesan uji; simpan jika berhasil")
-        v.addWidget(submit);v.addWidget(status)
-        note=QLabel("Notifikasi ke semua sambungan aktif. Token disimpan lokal; kirim /start ke bot sebelum uji.")
-        note.setWordWrap(True);v.addWidget(note)
-        self._tg_dlg,self._tg_token,self._tg_chat,self._tg_name=dlg,token,chat,name
-        self._tg_status,self._tg_submit=status,submit
-        self._tg_submitted=False
-        def send():
-            if not self.active_port or not self._ui_engine_ok:
-                status.setText("ENGINE S4 OFFLINE — PENGATURAN TIDAK DIKIRIM");return
-            tok,cid,port=token.text().strip(),chat.text().strip(),self.active_port
-            if not tok or not cid:
-                status.setText("ISI TOKEN BOT DAN CHAT ID");return
-            self._tg_submitted=True;self._tg_fetch_seq+=1
-            submit.setEnabled(False);status.setText("MENGIRIM PESAN UJI...")
-            threading.Thread(target=self._telegram_submit_bg,args=(port,tok,cid,generation,name.text().strip()),daemon=True).start()
-        submit.clicked.connect(send)
-        if self.active_port and self._ui_engine_ok:
-            self._telegram_refresh()
-        else:status.setText("ENGINE S4 OFFLINE")
-        dlg.exec();token.clear();chat.clear();self._tg_dlg=None
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _telegram_refresh(self):
-        if not getattr(self,"_tg_dlg",None) or not self.active_port or not self._ui_engine_ok:return
-        self._tg_fetch_seq+=1
-        threading.Thread(target=self._telegram_status_bg,args=(self.active_port,self._tg_generation,self._tg_fetch_seq),daemon=True).start()
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _telegram_status_bg(self, port, generation, seq):
-        body,code=self.client._get(port,"/api/telegram_status",timeout=3)
-        try:result=json.loads(body) if code==200 else {"state":"STATUS TIDAK TERSEDIA"}
-        except ValueError:result={"state":"STATUS TIDAK TERSEDIA"}
-        result["generation"]=generation;result["seq"]=seq;self.sig.telegram_status.emit(result)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _telegram_status(self, result):
-        if not getattr(self,"_tg_dlg",None) or result.get("generation")!=self._tg_generation or result.get("seq")!=self._tg_fetch_seq or self._tg_submitted:return
-        lay=self._tg_list
-        while lay.count():
-            item=lay.takeAt(0)
-            if item.widget():item.widget().deleteLater()
-        links=result.get("connections") or []
-        if not links:lay.addWidget(QLabel("BELUM ADA SAMBUNGAN"))
-        for link in links:
-            row=QWidget();box=QHBoxLayout(row);box.setContentsMargins(3,3,3,3)
-            info=QLabel("%s  |  %s\n%s · %s" % (link.get("name","—"),link.get("chat_masked","—"),
-                   "AKTIF" if link.get("enabled") else "NONAKTIF",link.get("state","—")))
-            info.setTextFormat(Qt.PlainText);info.setWordWrap(True);box.addWidget(info,1)
-            toggle=QPushButton("MATIKAN" if link.get("enabled") else "AKTIFKAN")
-            delete=QPushButton("HAPUS"); ident=link.get("id")
-            toggle.clicked.connect(lambda _checked=False, i=ident, a=('disable' if link.get('enabled') else 'enable'):self._telegram_change(i,a))
-            delete.clicked.connect(lambda _checked=False, i=ident:self._telegram_change(i,'delete'))
-            box.addWidget(toggle);box.addWidget(delete);lay.addWidget(row)
-        lay.addStretch(1)
-        if not links or self._tg_status.text()=="MEMERIKSA STATUS...":
-            self._tg_status.setText(str(result.get("state","STATUS TIDAK TERSEDIA")))
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _telegram_change(self, ident, action):
-        if self._tg_submitted or not self.active_port or not self._ui_engine_ok:return
-        if action=='delete' and QMessageBox.question(self._tg_dlg,"Hapus sambungan", "Hapus sambungan Telegram ini?",QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
-        self._tg_submitted=True;self._tg_fetch_seq+=1;self._tg_submit.setEnabled(False)
-        self._tg_status.setText("MENYIMPAN PERUBAHAN...")
-        threading.Thread(target=self._telegram_change_bg,args=(self.active_port,ident,action,self._tg_generation),daemon=True).start()
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _telegram_change_bg(self,port,ident,action,generation):
-        body,code=self.client._post(port,"/api/telegram_change",{"id":ident,"action":action},timeout=5)
-        try:result=json.loads(body) if code==200 else {"ok":False,"message":"ENGINE TIDAK MERESPONS"}
-        except ValueError:result={"ok":False,"message":"RESPONS TIDAK VALID"}
-        result['generation']=generation;result['operation']='change';self.sig.telegram_done.emit(result)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _telegram_submit_bg(self, port, token, chat, generation, name=''):
-        body,code=self.client._post(port,"/api/telegram_submit",{"token":token,"chat_id":chat,"name":name},timeout=15)
-        try:result=json.loads(body) if code==200 else {"ok":False,"message":"ENGINE TIDAK MERESPONS"}
-        except ValueError:result={"ok":False,"message":"RESPONS TIDAK VALID"}
-        result['generation']=generation;result['operation']='submit';self.sig.telegram_done.emit(result)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _telegram_done(self, result):
-        if not getattr(self,"_tg_dlg",None) or result.get("generation")!=self._tg_generation:return
-        self._tg_submitted=False;self._tg_submit.setEnabled(True)
-        self._tg_status.setText(str(result.get("message","GAGAL")))
-        if result.get("ok") and result.get('operation')=='submit':
-            self._tg_token.clear();self._tg_chat.clear();self._tg_name.clear()
-        self._telegram_refresh()
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _halt(self):
-        # Toggle tidak idempotent: hanya kirim satu kali ke engine aktif,
-        # jangan retry ke port lain jika respons timeout.
-        if self._halt_pending or not self.active_port or not self._ui_engine_ok:
-            return
-        self._halt_pending = True
-        self.btn_halt.setEnabled(False)
-        port = self.active_port
-        threading.Thread(target=self._halt_bg, args=(port,), daemon=True).start()
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _halt_bg(self, port):
-        try:
-            ok = bool(self.client.halt(port))
-        except Exception:
-            ok = False
-        self.sig.halt_done.emit(ok)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _halt_done(self, ok):
-        self._halt_pending = False
-        if not ok:
-            self._set_lot_info("STATUS SISTEM BELUM PASTI — cek koneksi", AMBER)
-        # Tunggu status engine berikutnya; jangan menebak hasil toggle.
-        self.btn_halt.setEnabled(bool(self.active_port) and self._ui_engine_ok)
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _try_pw(self):
-        if self.client.login(self.active_port or self.ports[0],
-                             self.ent_pw.text()):
-            self.ent_pw.setText("")
+        """Nonaktif pada dashboard monitoring."""
+        return None
 
     def _pulse(self):
         self._ph = not self._ph
@@ -2865,7 +2456,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                 if code == 200:
                     try:
                         data = json.loads(body)
-                        if not isinstance(data, dict) or data.get("strategy_id") != "S4":
+                        if not isinstance(data, dict) or data.get("strategy_id") != "S4" or data.get("monitor_only") is not True:
                             self.active_port = None
                             data = {"error": "wrong_engine"}
                             break
@@ -2932,6 +2523,12 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
 
     def _main_switch_offline(self):
         self._ui_engine_ok = False
+        for val, sub, _card in self.cards:
+            val.setText("-")
+            sub.setText("MONITOR OFFLINE / DATA TIDAK TERSEDIA")
+        self.tvp.setRowCount(0)
+        for label in self.lb_post.findChildren(QLabel):
+            if "POSITIONS" in label.text(): label.setText("ACTIVE POSITIONS (TIDAK TERSEDIA)")
         self.btn_halt.setEnabled(False)
         self.btn_halt.setText("OFFLINE")
         self._set_halt_appearance("offline")
@@ -3083,6 +2680,12 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
              ("+" if float(m.get("floating", 0)) >= 0 else "-")
              + rp(m.get("floating")) + " " + ccy + " Float"),
         ]
+        # Data harian/komisi dan drawdown tidak dihitung oleh monitor.
+        for _i in (2, 3, 5, 6):
+            card_vals[_i] = ("-", DIM, "TIDAK TERSEDIA — MONITOR SAJA")
+        if not s.get("account_available"):
+            for _i in (0, 1, 4, 7):
+                card_vals[_i] = ("-", RED, "MT5 OFFLINE / DATA TIDAK TERSEDIA")
         if beku:
             # kartu harian (PROFIT/LOSS/DRAWDOWN/KOMISI) dikosongkan --
             # jangan tampilkan angka lama spt data hidup
@@ -3101,7 +2704,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         # scanner
         rows = s.get("scanner") or []
         st_col = {"TRADING": AMBER, "READY": GRN, "HOLD": CY, "BLOCKED": TX,
-                  "WAIT": TX}
+                  "WAIT": TX, "MONITOR": TX, "DATA LAMA": AMBER}
         # v4.47 (user): JAGA POSISI SCROLL -- dulu tabel pair dibangun
         # ulang total tiap refresh (setRowCount(0) -> insert ulang semua
         # baris) -> scrollbar vertikal jatuh ke 0 terus, scroll ke bawah
@@ -3120,7 +2723,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             sig = r.get("signal", "-") if float(r.get("score", 0) or 0) >= 70 \
                 else "-"
             tb = int(round(float(r.get("trend_pct", 0) or 0)))
-            stag = r.get("status", "WAIT")
+            stag = r.get("status", "MONITOR")
             stag = "WAIT" if stag == "SNIPER_WAIT" else stag
             if stag not in st_col:
                 stag = "WAIT"
@@ -3133,7 +2736,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             lotv = ("%g" % ulot) if ulot > 0 else "-"
             vals = ("%02d" % i, r.get("symbol"),
                     fmt(r.get("price"), r.get("digits", 2)), r.get("spread"),
-                    reg, sig, "%.0f%%" % sc, str(tb) + "%", stag, swv, lotv)
+                    reg, "-", "-", "-", stag, swv, lotv)
             r0 = self.tv.rowCount()
             self.tv.insertRow(r0)
             for c0, v0 in enumerate(vals):
@@ -3152,6 +2755,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     # v4.36 (user): tombol SW dgn BORDER -- ON hijau,
                     # OFF merah; klik tombol = toggle langsung
                     btn = QPushButton(str(v0))
+                    btn.setEnabled(False)
+                    btn.setToolTip("Tidak tersedia — dashboard hanya memantau")
                     btn.setStyleSheet(_SW_ON if r.get("sw") else _SW_OFF)
                     btn.setCursor(Qt.PointingHandCursor)
                     btn.clicked.connect(
@@ -3204,7 +2809,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         for w0 in self.lb_post.findChildren(QLabel):
             if w0.text().startswith("ACTIVE POSITIONS") or \
                     "POSITIONS" in w0.text():
-                w0.setText("ACTIVE POSITIONS (%d)" % npos)
+                w0.setText("ACTIVE POSITIONS (%d)" % npos if s.get("positions_available") else "ACTIVE POSITIONS (TIDAK TERSEDIA)")
 
         # log
         html = []
@@ -3268,7 +2873,11 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                 len(rows), s.get("version", "-")))
 
         # statusline: HTTP dapat hidup meskipun loop engine telah berhenti.
-        if s.get("engine_stale"):
+        if not conn:
+            msg, c0 = "MT5 OFFLINE — DATA AKUN DAN POSISI TIDAK TERSEDIA", RED
+        elif s.get("monitor_only"):
+            msg, c0 = "MONITOR SAJA — ENTRY, EXIT & PROTEKSI OTOMATIS OFF", AMBER
+        elif s.get("engine_stale"):
             msg, c0 = "ENGINE BEKU — PERIKSA KONEKSI / RESTART S4", RED
         elif rsk.get("manual_halt"):
             msg, c0 = (("SISTEM OFF — STRATEGI KOSONG; ENTRY & EXIT OTOMATIS OFF", AMBER)
@@ -3289,18 +2898,10 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         # v3.95: label tombol = STATUS (bukan aksi): jalan=ON, halt=OFF
         empty = bool(s.get("strategy_empty"))
         halted = bool(rsk.get("manual_halt"))
-        self.btn_halt.setEnabled(not self._halt_pending and bool(self.active_port)
-                                 and self._ui_engine_ok)
-        self.btn_halt.setText("OFF" if halted else "ON")
-        self.btn_halt.setToolTip(
-            ("Sistem %s. Strategi kosong: entry dan exit otomatis tetap OFF."
-             % ("OFF" if halted else "ON")) if empty else
-            ("TRADING BERHENTI (MANUAL HALT) — klik untuk ON lagi"
-             if halted else
-             "TRADING AKTIF — klik untuk HALT (hentikan order baru)"))
-        self._set_halt_appearance("off" if halted else "on")
-        if not self._ui_engine_ok:
-            self._main_switch_offline()
+        self.btn_halt.setEnabled(False)
+        self.btn_halt.setText("OFF")
+        self.btn_halt.setToolTip("Trading otomatis tidak tersedia — monitor saja")
+        self._set_halt_appearance("off")
         # v3.96: versi di judul window (bukti update terlihat)
         _v = str(s.get("version") or "")
         if _v and getattr(self, "_vttl", "") != _v:
@@ -3445,34 +3046,13 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         if not top:
             return
         self.cf_top = top
-        sym, sig, sc = top.get("symbol", "-"), top.get("signal", "-"), \
-            float(top.get("score", 0) or 0)
-        status = top.get("status", "")
-        self.lb_cfsym.setText("( %s - %s )" % (sym, sig if sc >= 70 else "-"))
-        cc = (GRN if sig == "BUY" else RED) if sc >= 70 else \
-            (AMBER if sc >= 55 else DIM2)
-        self.g_sc = sc
-        self.g_cc = cc
+        self.lb_cfsym.setText("( %s )" % top.get("symbol", "-"))
+        self.g_sc = 0
+        self.g_cc = DIM2
         self.gauge.update()
-        self.lb_score.setText("%.0f%%" % sc)
-        self.lb_score.setStyleSheet("color:%s;font-size:12pt;font-weight:"
-                                    "bold;background:transparent;" % cc)
-        valid = status in ("READY", "TRADING")
-        vcol = (GRN if sig == "BUY" else RED) if valid else AMBER
-        self.lb_verdict.setText(
-            ("BUY \u25b2" if sig == "BUY" else "SELL \u25bc") if valid
-            else "WAIT")
-        self.lb_verdict.setStyleSheet(
-            "color:%s;background:%s;border:1px solid %s;border-radius:6px;"
-            "padding:2px 12px;" % (vcol, PAN2, vcol))
-        self.lb_valid.setText(
-            "[ ENTRY VALID ]" if valid else
-            ("[ HOLD - CARI MOMEN ]" if status == "SNIPER_WAIT"
-             else "[ STAND BY ]"))
-        self.lb_valid.setStyleSheet(
-            "color:%s;font-size:9pt;font-weight:bold;background:transparent;"
-            % (GRN if valid else (AMBER if status == "SNIPER_WAIT" else DIM)))
-        # v3.91: teks ">> ..." tidak ditampilkan lagi (permintaan user)
+        self.lb_score.setText("-")
+        self.lb_verdict.setText("OFF")
+        self.lb_valid.setText("[ MONITOR SAJA ]")
         self.lb_why.setText("")
         self.bars.update()
         self._tf_refresh(top)

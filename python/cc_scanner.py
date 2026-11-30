@@ -1,4 +1,6 @@
-"""Label tampilan dashboard saja; tidak ada scanner strategi."""
-COMPONENT_NAMES = [("structure", "Market Structure"), ("liquidity", "Liquidity (SMC)"),
-                   ("trend", "Trend Filter"), ("momentum", "Momentum"),
-                   ("volume", "Volume / HVN"), ("orderflow", "Order Flow")]
+"""Retired compatibility stub: dashboard monitor-only release.
+
+This file replaces the former module during overlay updates. It contains no
+strategy or execution functionality and cannot be imported.
+"""
+raise ImportError("Modul lama dinonaktifkan; hanya dashboard MT5 baca-saja tersedia.")

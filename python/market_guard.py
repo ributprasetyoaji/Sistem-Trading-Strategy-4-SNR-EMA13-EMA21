@@ -1,3 +1,6 @@
-"""Kompatibilitas fail-closed: aturan filter pasar S4 telah dihapus."""
-def entry_blocked(*args, **kwargs):
-    return True, "STRATEGY_EMPTY", "Strategi kosong: entry nonaktif"
+"""Retired compatibility stub: dashboard monitor-only release.
+
+This file replaces the former module during overlay updates. It contains no
+strategy or execution functionality and cannot be imported.
+"""
+raise ImportError("Modul lama dinonaktifkan; hanya dashboard MT5 baca-saja tersedia.")

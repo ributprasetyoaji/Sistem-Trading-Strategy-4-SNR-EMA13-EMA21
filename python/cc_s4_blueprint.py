@@ -1,5 +1,6 @@
-"""Strategi blueprint S4 telah dihapus. Tidak ada fungsi trading di sini.
+"""Retired compatibility stub: dashboard monitor-only release.
 
-Berkas kosong ini sengaja dipertahankan agar self-update yang tidak menghapus
-berkas lama menimpa salinan blueprint v4.71 pada instalasi yang diperbarui.
+This file replaces the former module during overlay updates. It contains no
+strategy or execution functionality and cannot be imported.
 """
+raise ImportError("Modul lama dinonaktifkan; hanya dashboard MT5 baca-saja tersedia.")

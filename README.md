@@ -1,11 +1,19 @@
-# RBT FX — Strategy 4
+# RBT FX — Dashboard monitor MT5
 
-Dashboard PySide dan engine S4 menggunakan port lokal 8082. Strategi S4 kosong: aturan entry, filter, lot, SL, TP, trailing, basket, smart exit dan cooldown lama tidak tersedia. Entry, exit dan backtest otomatis tetap terkunci sampai aturan baru dirancang dan diuji. Sistem default ON saat restart; setiap pair default OFF. SL/TP yang sudah berada di broker tidak diubah.
+Versi ini hanya menampilkan informasi dari terminal MetaTrader 5 yang sudah login: saldo, equity, posisi, harga Market Watch dan chart. Tidak ada entry, filter, robot, stop loss otomatis, trailing, close otomatis, kalender news atau pengelolaan trading. Menu terkait tetap terlihat tetapi dinonaktifkan. Komisi, laporan harian, dan drawdown tidak dihitung dan ditampilkan sebagai tidak tersedia. Chart hanya menampilkan candle; perhitungan indikator strategi juga dihapus.
 
-Chart Qt mempertahankan EMA 8 dan EMA 120 visual, AO dan indikator tampilan lainnya; EMA 120 berwarna merah tebal pada HL/2 di semua timeframe yang tersedia. Indikator tampilan bukan sinyal entry.
+**Proses ini tidak dapat menghentikan EA, robot lain, atau proses lama yang sedang berjalan.** Tutup robot/engine lama dan periksa EA di terminal secara manual. Posisi serta SL/TP yang sudah terpasang di broker tidak diubah; tidak ada lagi pengelolaan otomatis dari aplikasi ini.
 
-Repo ini bukan Strategy 3. Nama kompatibilitas internal seperti `cc_strategy3.py` dan `s3_hist_*` masih dipakai untuk template dan data history S4; nama tersebut tidak menghubungkan ke repo lain. Cloud history default OFF dan dibatasi ke repo S4. Jangan hapus data history atau state berdasarkan nama saja. Data konfigurasi dan state lama dapat tetap ada, tetapi parameter strategi lama tidak digunakan oleh S4 versi ini.
+## Menjalankan di Windows
 
-Adaptor S4 memblokir perintah order, close dan modify; kanal MT4 S4 menerima hanya perintah baca. `RBT_FX_Bridge.mq4` adalah EA bridge bersama yang tidak diubah, dan masih memiliki mekanisme transaksi umum untuk aplikasi lain. Pembacaan dan tampilan SL/TP posisi serta placeholder fail-closed tetap ada, tetapi bukan aturan strategi S4.
+1. Tutup seluruh proses/dashboard S4 lama dan periksa bahwa port 8082 tidak digunakan.
+2. Pasang Python dan paket: `python -m pip install -r requirements.txt`.
+3. Buka terminal MT5 dan login secara manual. Opsional: isi `MT5_PATH.txt` dengan path lengkap `terminal64.exe` untuk memilih terminal. Jangan bagikan file berisi kredensial.
+4. Jalankan `MULAI_SEMUA.bat`. Dashboard terhubung hanya ke server lokal `127.0.0.1:8082`. Jika data tidak tersedia, status OFFLINE ditampilkan; tidak ada simulasi otomatis.
+5. Hanya simbol yang sudah terlihat dalam Market Watch MT5 ditampilkan. Jika tidak ada harga atau candle, aktifkan simbol dan history secara manual di terminal.
 
-Self-update memperbarui `python/` dan `requirements.txt`, bukan data lokal, EA MT4, BAT atau file tes. File yang dihapus dari GitHub tidak otomatis dihapus dari VPS. Riwayat commit Git lama tidak ditulis ulang. BAT dan MT4 harus diuji di Windows/terminal sebelum dipakai. Token Telegram disimpan lokal, bukan di repo.
+## Pembaruan instalasi lama
+
+Updater BAT lama dan self-update hanya menyalin file, **tidak menghapus** file lama dan tidak mengganti BAT lama. Karena itu unduh versi ini dan salin BAT baru secara manual setelah menutup semua proses lama. File kompatibilitas `python/*.py` yang dinonaktifkan menimpa modul lama yang dikenal; file lain yang tertinggal tidak otomatis dihapus. Jangan menghapus data, konfigurasi, kredensial atau jurnal lokal Anda. Versi ini tidak menggunakan Telegram ataupun file konfigurasi trading lama.
+
+Penghapusan berlaku pada isi branch/revisi ini; sejarah Git serta branch lain masih dapat berisi kode lama. BAT monitor baru memeriksa update `main` saat dimulai; `UPDATE_RBT.bat` juga dapat dipakai ketika program lama sudah ditutup. Pembaruan hanya menyalin file program yang diizinkan dan tidak mengganti BAT atau data lokal. Hasil update gagal tidak menghapus file lokal. Tidak ada bukti pengujian pada MT5 atau Windows sampai diperiksa langsung pada perangkat Anda.
