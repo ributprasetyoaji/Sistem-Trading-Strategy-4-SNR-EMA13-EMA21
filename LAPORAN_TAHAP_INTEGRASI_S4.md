@@ -103,4 +103,4 @@ Hasil backtest sebelumnya menggunakan news fiktif, data publik M1 serta asumsi t
 
 ## Hasil pengujian WIP terbaru
 
-Setelah perubahan identifier posisi, rekonsiliasi eksperimental dan adapter shadow: **643 passed, 2 skipped**, termasuk uji Qt offscreen dengan API palsu. `compileall` dan `git diff --check` lulus. Ini bukan pengujian MT5/Windows/broker sungguhan.
+Setelah perubahan identifier posisi, rekonsiliasi eksperimental dan adapter shadow: **644 passed, 2 skipped**, termasuk uji Qt offscreen dengan API palsu. `compileall` dan `git diff --check` lulus. Ini bukan pengujian MT5/Windows/broker sungguhan.
