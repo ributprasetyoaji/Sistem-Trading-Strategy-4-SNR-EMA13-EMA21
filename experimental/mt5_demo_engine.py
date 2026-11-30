@@ -1,21 +1,25 @@
-"""LOCKED experimental generic MT5 demo engine, not connected to startup.
+"""EXPERIMENTAL generic MT5 demo engine, not connected to startup.
 
-No trading strategy or old entry logic. Internal code exercises entry and exit
-with an injected MT5-shaped test double. HARD_INTERLOCK remains False: there is
-no supported way to enable real orders from the UI or configuration. Never use
-with a funded terminal. Tests mock MT5; Windows/broker semantics are unverified.
+No trading strategy or old entry logic. Activation requires enabled=True from
+an external caller. Demo mode checks cannot prevent a terminal account switch
+at order_send. Not broker/Windows tested. Never use with a funded terminal.
 """
 import os
 import time
 import threading
+import sys
+from pathlib import Path
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta
+# Support both package import and standalone scripts without installing files.
+_program_dir=str(Path(__file__).resolve().parents[1]/'python')
+if _program_dir not in sys.path:sys.path.insert(0,_program_dir)
 from cc_s4_schedule import DashboardDraft, ScheduleStore, evaluate_pair_controls, evaluate_news_close_warning, _writer_lock, validate, WIB
-from demo_order_journal import DemoJournal, _snapshot
-
-HARD_INTERLOCK = False  # Must remain locked until independent demo validation.
-
+if __package__:
+    from .demo_order_journal import DemoJournal, _snapshot
+else:
+    from demo_order_journal import DemoJournal, _snapshot
 
 class EmergencyRequired(Exception):
     def __init__(self, ticket, reason):
@@ -93,7 +97,7 @@ def news_close_due(*,symbol,settings,schedule,now,symbol_info,opened_at):
 
 
 class DemoEngine:
-    """Risk-controlled experimental gateway; always OFF in checked-in code.
+    """Experimental gateway, disabled by default; activated only by a caller.
 
     External terminal processes can still race account/config/position reads.
     No verified daily baseline, unknown-result recovery or broker-tested safety exists.
@@ -114,7 +118,6 @@ class DemoEngine:
 
     def _gate(self):
         if not self.enabled:raise ValueError('ENGINE_NONAKTIF')
-        if HARD_INTERLOCK is not True:raise ValueError('INTERLOCK_DEMO_BELUM_TERVERIFIKASI')
 
     def _state(self):
         a=self.api;term=a.terminal_info();acc=a.account_info()
@@ -402,7 +405,7 @@ class DemoEngine:
 
 
 class DemoWorker:
-    """Optional locked polling shell. No signal provider is installed by default."""
+    """Optional polling shell. No signal provider is installed by default."""
     def __init__(self,engine, *, interval=2.0, provider=None):
         if type(engine) is not DemoEngine or not 0.5<=float(interval)<=60:raise ValueError('WORKER_INVALID')
         self.engine=engine;self.interval=float(interval);self.provider=provider

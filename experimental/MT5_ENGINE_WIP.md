@@ -1,6 +1,6 @@
-# Mesin MT5 demo generik — pekerjaan eksperimental TERKUNCI
+# Mesin MT5 demo generik — terbit sebagai eksperimen
 
-**Tidak untuk trading.** `mt5_demo_engine.py` memiliki jalur `order_check`/`order_send` MT5 untuk pengembangan, tetapi `HARD_INTERLOCK=False`, default `enabled=False`, dan tidak terhubung ke launcher atau dashboard. Tes hanya memakai API palsu dan khusus tes mengubah interlock dalam memori. Jangan mengubahnya untuk mencoba transaksi: belum ada validasi broker/Windows, dan risiko berikut masih terbuka. Tidak ada strategi entry lama.
+**Risiko tinggi: belum layak trading.** `mt5_demo_engine.py` memiliki jalur `order_check`/`order_send`; interlock pengembangan telah dilepas atas permintaan pengguna. Default `enabled=False` dan pengaktifan memerlukan pemanggil eksternal dengan `enabled=True`. Modul tidak terhubung ke launcher/dashboard. Tes memakai API palsu; belum ada validasi broker/Windows. Jangan jalankan terhadap terminal yang memiliki akses akun live. Tidak ada strategi entry lama.
 
 ## Yang dibuat
 
@@ -20,4 +20,4 @@
 5. FOK diwajibkan saat ini; broker/simbol yang tidak mendukungnya akan menolak. Spread, stop/freeze, margin, slippage, pembulatan dan return code belum diuji pada broker. Terminal beberapa proses atau direktori berbeda belum terbukti saling terkunci.
 6. Belum ada setup journal harian/identitas yang aman pada dashboard, pencegahan dua terminal berbeda, dashboard telemetri/alert, perlindungan live, trailing, rekonsiliasi broker close/partial, ataupun pengujian demo nyata. Provider yang lambat juga dapat menunda siklus worker.
 
-Sampai penghalang tersebut diselesaikan dan tes MT5 demo sungguhan lolos, jangan memasukkannya ke updater aktif atau menyatakan sistem siap trading.
+Modul diterbitkan di updater utama atas permintaan pengguna, tetapi **tidak otomatis dijalankan**. Jangan menyatakan sistem siap trading sampai masalah tersebut diselesaikan dan tes MT5 demo sungguhan lolos. Pemeriksaan demo tidak dapat menjamin akun tidak berganti tepat saat pengiriman; eksekusi pada akun live tetap mungkin terjadi jika terminal berganti pada saat itu.

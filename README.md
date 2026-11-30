@@ -1,6 +1,6 @@
-# RBT FX — monitor MT5 dan persiapan keamanan 4.81
+# RBT FX — monitor MT5 dan mesin eksperimental 4.82
 
-Versi ini membaca akun, posisi, harga dan chart dari terminal MT5 serta mengevaluasi switch pair, lot, news dan weekend dalam proses monitor. **Tidak ada strategi entry atau jalur pengiriman order/SL/close.** `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed` selalu `False`.
+Aplikasi yang dijalankan membaca akun, posisi, harga dan chart dari terminal MT5 serta mengevaluasi switch pair, lot, news dan weekend. **Launcher/dashboard tidak menjalankan strategi entry atau jalur order/SL/close.** Source `experimental/mt5_demo_engine.py` memiliki jalur order yang dapat dipanggil program eksternal dan belum siap trading. `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed` selalu `False`.
 
 ## Operasional empat menu
 
@@ -25,9 +25,9 @@ Proses berjalan berkala saat engine hidup sekalipun dashboard ditutup. UI dapat 
 
 1. Tutup proses/dashboard S4 lama, periksa port 8082, lalu buka MT5 dan login secara manual. `MT5_PATH.txt` opsional memilih terminal.
 2. Pasang Python dan paket dengan `python -m pip install -r requirements.txt`, kemudian jalankan `MULAI_SEMUA.bat` versi monitor terbaru. BAT memeriksa pembaruan `main` ketika dimulai.
-3. Updater BAT versi lama tidak menghapus file lama atau mengganti BAT. Updater monitor 4.80 perlu dijalankan dua kali agar tiga file diagnostik/simulasi eksperimental ikut terpasang: jalankan updater, tutup proses, lalu jalankan updater lagi sebelum membuka monitor. Bila belum memakai BAT monitor baru, unduh repo dan salin program/BAT terbaru secara manual tanpa menghapus data atau kredensial lokal.
+3. Updater BAT versi lama tidak menghapus file lama atau mengganti BAT. Updater monitor 4.80/4.81 perlu dijalankan dua kali agar modul eksperimental ikut terpasang: jalankan updater, tutup proses, lalu jalankan updater lagi sebelum membuka monitor. Bila belum memakai BAT monitor baru, unduh repo dan salin program/BAT terbaru secara manual tanpa menghapus data atau kredensial lokal.
 4. Pengujian lokal menggunakan stub dan Qt offscreen; belum ada pengujian pada Windows atau akun MT5 pengguna.
 
 ## Modul eksperimen (belum terhubung)
 
-Folder `experimental` berisi simulator entry/exit generik yang hanya menerima broker fiktif dan diagnostik MT5 baca-saja. Tidak ada strategi atau jalur transaksi MT5 pada modul yang berjalan. Modul tersebut bukan bukti kesiapan order demo/live dan tidak otomatis dijalankan.
+Folder `experimental` memuat simulator, diagnostik MT5 baca-saja, serta mesin order/exit demo eksperimental. Mesin dapat mengirim order jika dipanggil program eksternal dengan `enabled=True`, tetapi tidak dijalankan oleh launcher/dashboard dan belum punya strategi. Pemeriksaan demo tidak bisa mencegah pergantian akun saat `order_send`, yang dapat menyebabkan order pada akun live. Kode belum diuji pada MT5/broker nyata dan belum siap dipakai trading. Rincian: `experimental/MT5_ENGINE_WIP.md`.

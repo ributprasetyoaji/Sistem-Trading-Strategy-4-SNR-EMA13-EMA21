@@ -1,4 +1,4 @@
-"""Only fake MT5 objects. Tests deliberately override a locked interlock."""
+"""Only fake MT5 objects. No live broker calls are made in tests."""
 import copy, sys, time
 from datetime import datetime,timedelta
 from pathlib import Path
@@ -69,16 +69,16 @@ def setup(tmp, enabled=True):
 SIG=Candidate('new-signal','XAUUSDm','BUY','1995','2010')
 
 @pytest.fixture
-def fake_only(monkeypatch):
-    monkeypatch.setattr(M,'HARD_INTERLOCK',True)
+def fake_only():
+    # Explicit fixture: all test executions use MT5Fake, never real MT5.
+    return None
 
 
-def test_hard_interlock_blocks_all_and_worker_even_if_opted_in(tmp_path):
-    e,b=setup(tmp_path)
-    assert M.HARD_INTERLOCK is False
-    assert e.enter(SIG)['reason']=='INTERLOCK_DEMO_BELUM_TERVERIFIKASI'
-    assert e.close(42,reason='SIGNAL')['reason']=='INTERLOCK_DEMO_BELUM_TERVERIFIKASI'
-    assert e.cycle(candidate=SIG)['reason']=='INTERLOCK_DEMO_BELUM_TERVERIFIKASI'
+def test_default_disabled_blocks_all_and_worker(tmp_path):
+    e,b=setup(tmp_path,enabled=False)
+    assert e.enter(SIG)['reason']=='ENGINE_NONAKTIF'
+    assert e.close(42,reason='SIGNAL')['reason']=='ENGINE_NONAKTIF'
+    assert e.cycle(candidate=SIG)['reason']=='ENGINE_NONAKTIF'
     with pytest.raises(ValueError):DemoWorker(e).start()
     assert b.send_count==0
 
@@ -404,3 +404,15 @@ def test_entry_stops_if_existing_s4_position_loses_sl_even_before_cycle(tmp_path
     b.positions[0].symbol='EURUSDm'  # An example different pair; no order may be sent.
     r=e.enter(Candidate('next','XAUUSDm','BUY','1995','2010'))
     assert not r['ok'] and r['reason']=='POSISI_S4_TANPA_SL' and b.send_count==1
+
+
+def test_engine_constructor_defaults_disabled(tmp_path):
+    e,b=setup(tmp_path)
+    e=DemoEngine(b,data_dir=tmp_path,journal=e.journal,limits=e.limits)
+    assert not e.enabled and e.enter(SIG)['reason']=='ENGINE_NONAKTIF' and b.send_count==0
+
+
+def test_import_as_package_does_not_start_or_connect_mt5():
+    import subprocess
+    result=subprocess.run([sys.executable,'-c',"import experimental.mt5_demo_engine as m; assert hasattr(m,'DemoEngine'); print('import-only')"],cwd=root,text=True,capture_output=True,timeout=10)
+    assert result.returncode==0 and result.stdout.strip()=='import-only',result.stderr

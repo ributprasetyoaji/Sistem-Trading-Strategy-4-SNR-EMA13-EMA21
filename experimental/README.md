@@ -13,3 +13,7 @@ python experimental\mt5_readiness_diagnostic.py NAMA_SIMBOL_BROKER
 Pemilihan terminal default oleh MT5 Python perlu diperiksa langsung oleh pengguna. Uji pada Windows belum dilakukan. Data pribadi akun tidak perlu dibagikan; hasil diagnostik tidak menampilkan nomor login/server.
 
 **Sistem yang berjalan sekarang tetap monitor-only; jalur eksekusi MT5 nyata belum dibuat atau dihubungkan. Jangan menyamakan hasil tes fake dengan kelayakan demo/live.**
+
+## Mesin MT5 eksperimental
+
+`mt5_demo_engine.py` dan `demo_order_journal.py` berisi prototipe yang dapat memanggil `order_send` bila dipakai oleh pemanggil eksternal dengan `enabled=True`. Interlock pengembangan telah dilepas atas permintaan pengguna; **default nonaktif**, belum ada strategi atau integrasi launcher/dashboard. Pemeriksaan demo tidak atomik terhadap penggantian akun; ada risiko transaksi pada akun live jika akun terminal berganti saat pengiriman. Belum diuji pada Windows/broker dan belum siap dipakai trading. Lihat `MT5_ENGINE_WIP.md`.
