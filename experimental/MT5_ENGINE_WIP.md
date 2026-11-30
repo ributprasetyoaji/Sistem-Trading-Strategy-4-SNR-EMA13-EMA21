@@ -1,6 +1,6 @@
 # Mesin MT5 demo generik — terbit sebagai eksperimen
 
-**Risiko tinggi: belum layak trading.** `mt5_demo_engine.py` memiliki jalur `order_check`/`order_send`; interlock pengembangan telah dilepas atas permintaan pengguna. Default `enabled=False` dan pengaktifan memerlukan pemanggil eksternal dengan `enabled=True`. Modul tidak terhubung ke launcher/dashboard. Tes memakai API palsu; belum ada validasi broker/Windows. Jangan jalankan terhadap terminal yang memiliki akses akun live. Tidak ada strategi entry lama.
+**Risiko tinggi: belum layak trading.** `mt5_demo_engine.py` memiliki jalur `order_check`/`order_send`; interlock pengembangan telah dilepas atas permintaan pengguna. Default `enabled=False` dan pengaktifan memerlukan pemanggil eksternal dengan `enabled=True`. Worker backend eksperimental kini terhubung ke status dashboard; tanpa konfigurasi risiko dan jurnal, ia menunggu dan tidak mengirim order. Tes memakai API palsu; belum ada validasi broker/Windows. Jangan jalankan terhadap terminal yang memiliki akses akun live. Tidak ada strategi entry lama.
 
 ## Yang dibuat
 
@@ -9,7 +9,7 @@
 - Exit untuk ticket S4 yang sudah tercatat dan terverifikasi, news pair ON T−30, termasuk contoh close yang tertinggal setelah reconnect bila cakupan kalender memadai; manajemen didahulukan dari kandidat.
 - Bila fill terverifikasi tetapi SL/TP berbeda atau risiko setelah fill gagal diverifikasi, catat posisi sebagai darurat dan **coba** close. Coba juga close posisi S4 yang kehilangan SL ketika siklus berikutnya berjalan. Kegagalan close/hasil tidak pasti memblokir retry buta. Ini bukan jaminan bahwa posisi terlindungi: timeout, partial fill, deal/history hilang, broker terputus, pasar tutup, akun berubah, atau proses mati dapat meninggalkan posisi terbuka.
 - Pencatatan referensi equity harian dan latch batas rugi contoh menggunakan WIB, dengan referensi yang wajib diberikan secara eksplisit. **Referensi belum diverifikasi terhadap broker; rollover otomatis, histori penuh dan kebijakan risiko pengguna belum dibuat.** Jangan menganggapnya pengaman harian nyata.
-- Worker polling eksperimental tanpa provider strategi bawaan; ia tidak dijalankan oleh sistem rilis.
+- Worker polling eksperimental dimulai backend tanpa provider strategi bawaan; membutuhkan konfigurasi risiko dan jurnal eksplisit.
 
 ## Kekurangan yang melarang aktivasi
 
@@ -20,4 +20,4 @@
 5. FOK diwajibkan saat ini; broker/simbol yang tidak mendukungnya akan menolak. Spread, stop/freeze, margin, slippage, pembulatan dan return code belum diuji pada broker. Terminal beberapa proses atau direktori berbeda belum terbukti saling terkunci.
 6. Belum ada setup journal harian/identitas yang aman pada dashboard, pencegahan dua terminal berbeda, dashboard telemetri/alert, perlindungan live, trailing, rekonsiliasi broker close/partial, ataupun pengujian demo nyata. Provider yang lambat juga dapat menunda siklus worker.
 
-Modul diterbitkan di updater utama atas permintaan pengguna, tetapi **tidak otomatis dijalankan**. Jangan menyatakan sistem siap trading sampai masalah tersebut diselesaikan dan tes MT5 demo sungguhan lolos. Pemeriksaan demo tidak dapat menjamin akun tidak berganti tepat saat pengiriman; eksekusi pada akun live tetap mungkin terjadi jika terminal berganti pada saat itu.
+Worker dipanggil otomatis oleh backend, tetapi mesin menunggu konfigurasi risiko dan jurnal yang tidak dibuat otomatis. Jika keduanya dikonfigurasi, worker dapat melakukan tindakan close terhadap posisi S4 demo. Jangan menyatakan sistem siap trading sampai masalah tersebut diselesaikan dan tes MT5 demo sungguhan lolos. Pemeriksaan demo tidak dapat menjamin akun tidak berganti tepat saat pengiriman; eksekusi pada akun live tetap mungkin terjadi jika terminal berganti pada saat itu.

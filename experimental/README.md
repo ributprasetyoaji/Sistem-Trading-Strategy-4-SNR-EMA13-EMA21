@@ -1,4 +1,4 @@
-# Fondasi eksekusi eksperimental — simulasi saja
+# Fondasi simulasi dan mesin MT5 eksperimental
 
 `paper_engine.py` menyediakan kerangka kandidat generik, contoh pemeriksaan kontrol, SL/TP dan risiko simulasi, state machine/jurnal SQLite, prioritas penutupan news serta exit berdasarkan permintaan pemanggil. Ia **tidak berisi strategi lama atau baru**, tidak berjalan dari launcher/dashboard, dan secara eksplisit hanya menerima objek `PaperBroker` lokal yang seluruh posisi dan aksinya berada di memori. Angka risiko/ukuran kontrak pada tes adalah contoh fiktif, bukan aturan pengguna.
 
@@ -12,8 +12,10 @@ python experimental\mt5_readiness_diagnostic.py NAMA_SIMBOL_BROKER
 
 Pemilihan terminal default oleh MT5 Python perlu diperiksa langsung oleh pengguna. Uji pada Windows belum dilakukan. Data pribadi akun tidak perlu dibagikan; hasil diagnostik tidak menampilkan nomor login/server.
 
-**Sistem yang berjalan sekarang tetap monitor-only; jalur eksekusi MT5 nyata belum dibuat atau dihubungkan. Jangan menyamakan hasil tes fake dengan kelayakan demo/live.**
+**Worker backend dapat terhubung ke mesin MT5 eksperimental setelah konfigurasi risiko dan jurnal disiapkan. Belum ada strategi entry; jangan menyamakan hasil tes fake dengan kelayakan demo/live.**
 
 ## Mesin MT5 eksperimental
 
-`mt5_demo_engine.py` dan `demo_order_journal.py` berisi prototipe yang dapat memanggil `order_send` bila dipakai oleh pemanggil eksternal dengan `enabled=True`. Interlock pengembangan telah dilepas atas permintaan pengguna; **default nonaktif**, belum ada strategi atau integrasi launcher/dashboard. Pemeriksaan demo tidak atomik terhadap penggantian akun; ada risiko transaksi pada akun live jika akun terminal berganti saat pengiriman. Belum diuji pada Windows/broker dan belum siap dipakai trading. Lihat `MT5_ENGINE_WIP.md`.
+`mt5_demo_engine.py` dan `demo_order_journal.py` berisi prototipe yang dapat memanggil `order_send` bila dipakai oleh pemanggil eksternal dengan `enabled=True`. Interlock pengembangan telah dilepas atas permintaan pengguna; **default nonaktif**, belum ada strategi; worker dashboard baru membutuhkan konfigurasi risiko dan jurnal yang tidak dibuat otomatis. Pemeriksaan demo tidak atomik terhadap penggantian akun; ada risiko transaksi pada akun live jika akun terminal berganti saat pengiriman. Belum diuji pada Windows/broker dan belum siap dipakai trading. Lihat `MT5_ENGINE_WIP.md`.
+
+`connected_runtime.py` adalah jembatan worker eksperimental yang dimulai backend dan melaporkan status ke dashboard. Ia hanya menggunakan strategi kosong secara default dan tidak membuat konfigurasi risiko/jurnal atau baseline harian; bila disiapkan, dapat melakukan manajemen posisi demo S4. Belum diuji broker/Windows; lihat `MT5_ENGINE_WIP.md`.

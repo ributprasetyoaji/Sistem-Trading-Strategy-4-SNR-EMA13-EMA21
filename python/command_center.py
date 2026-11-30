@@ -1,10 +1,12 @@
-"""Local-only, read-only MT5 monitor backend for the S4 dashboard.
+"""Local S4 status API; optional experimental demo worker, no strategy built in.
 
-All POST/PUT/DELETE/PATCH requests are rejected; this process has no trading
-code. It does not control other EAs or programs running on the terminal.
+HTTP mutations remain rejected. The optional runtime can manage verified demo
+positions once separately configured; it is not validated with a real broker.
 """
 import json
 import os
+import sys
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from cc_monitor_mt5 import Monitor
@@ -21,7 +23,7 @@ def terminal_path():
         return None
 
 
-def make_server(monitor,port=8082):
+def make_server(monitor,port=8082,runtime=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def send_json(self,code,obj):
@@ -35,7 +37,28 @@ def make_server(monitor,port=8082):
         def do_GET(self):
             u=urlsplit(self.path)
             if u.path=='/api/status':
-                try:self.send_json(200,monitor.latest() if monitor._worker else monitor.status())
+                try:
+                    status=dict(monitor.latest() if monitor._worker else monitor.status())
+                    if runtime is not None:
+                        rt=runtime.latest()
+                        status.update(s4_runtime=rt,s4_runtime_protocol='S4_RUNTIME_V1',monitor_only=False,
+                                      strategy_empty=not rt.get('strategy_attached',False))
+                        controls=dict(status.get('controls_status') or {})
+                        controls.update(entry_implemented=bool(rt.get('engine_attached') and rt.get('strategy_attached')),
+                                        news_close_implemented=bool(rt.get('engine_attached')),
+                                        news_close_worker_active=bool(rt.get('engine_attached') and rt.get('worker_running')),
+                                        news_close_broker_verified=False)
+                        status['controls_status']=controls
+                        status['monitor_filter_scope']='NOT_A_TRADE_AUTHORIZATION_OR_KILL_SWITCH'
+                        if rt.get('engine_attached'):
+                            scanner=[]
+                            for row in status.get('scanner',[]):
+                                item=dict(row);items=list(item.get('preliminary_blockers',[]))
+                                items=[x for x in items if x!='STRATEGI_DAN_EKSEKUSI_BELUM_TERSEDIA']
+                                if not rt.get('strategy_attached'):items.append('STRATEGI_BELUM_TERSEDIA')
+                                item['preliminary_blockers']=items;scanner.append(item)
+                            status['scanner']=scanner
+                    self.send_json(200,status)
                 except Exception:self.send_json(503,{'error':'Data monitor tidak tersedia'})
             elif u.path=='/api/chart':
                 q=parse_qs(u.query)
@@ -50,12 +73,28 @@ def make_server(monitor,port=8082):
 
 def main():
     monitor=Monitor(path=terminal_path())
-    server=make_server(monitor)
+    # First-stage updates may not yet contain the newly allowlisted module.
+    # Fall back to a monitor only; never import or launch any legacy engine.
+    runtime=None
+    try:
+        root=str(Path(__file__).resolve().parents[1])
+        if root not in sys.path:sys.path.insert(0,root)
+        from experimental.connected_runtime import ConnectedRuntime
+        runtime=ConnectedRuntime(monitor)
+    except Exception:
+        print('Runtime demo tidak tersedia; monitor tetap baca-saja.',flush=True)
+    server=make_server(monitor,runtime=runtime)
     monitor.start_background()
-    print('S4: filter konfigurasi berjalan; strategi entry dan semua perintah order tetap OFF.',flush=True)
-    print('Proses ini tidak mematikan EA atau program lain.',flush=True)
+    if runtime:runtime.start()
+    print('S4: runtime demo eksperimental; tidak ada strategi entry terpasang.',flush=True)
+    print('Jika dikonfigurasi, runtime dapat menutup posisi demo S4; belum teruji broker.',flush=True)
+    print('Risiko pergantian akun pada order_send belum teratasi. Program tidak mematikan EA lain.',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
-    finally:server.server_close();monitor.close()
+    finally:
+        server.server_close()
+        stopped=runtime.stop() if runtime else True
+        if stopped:monitor.close()
+        else:print('PERINGATAN: worker belum berhenti; MT5 tidak ditutup bersamaan dengan operasi.',flush=True)
 
 if __name__=='__main__':main()

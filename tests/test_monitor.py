@@ -54,7 +54,7 @@ def test_http_only_get_on_loopback_and_all_mutations_rejected():
     finally:server.shutdown();server.server_close();thread.join()
 
 
-def test_no_mt5_trade_calls_or_strategy_implementation():
+def test_monitor_python_files_no_direct_mt5_trade_calls_and_legacy_stubs():
     root=Path(__file__).resolve().parents[1]/'python'
     for path in root.glob('*.py'):
         tree=ast.parse(path.read_text())

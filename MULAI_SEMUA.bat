@@ -1,9 +1,11 @@
 @echo off
-rem S4_SAFETY_458 - monitor-only compatibility marker
+rem S4_SAFETY_458 - S4_RUNTIME_COMPATIBLE_483
 setlocal
 cd /d "%~dp0"
-title RBT FX - MONITOR MT5 BACA SAJA
-echo MONITOR SAJA - tidak melakukan entry, close atau modifikasi SL.
+title RBT FX - RUNTIME MT5 DEMO EKSPERIMENTAL
+echo RUNTIME DEMO EKSPERIMENTAL - belum diuji pada broker nyata.
+echo Strategi kosong; jika runtime dikonfigurasi, posisi S4 dapat dikelola.
+echo Jangan gunakan terminal yang memiliki akses ke akun live.
 echo Program ini TIDAK menghentikan EA atau robot lain pada MT5.
 where python >nul 2>nul || (echo Python tidak ditemukan. & pause & exit /b 1)
 netstat -aon | findstr /R /C:":8082 .*LISTENING" >nul

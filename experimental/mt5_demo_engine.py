@@ -1,7 +1,7 @@
-"""EXPERIMENTAL generic MT5 demo engine, not connected to startup.
+"""EXPERIMENTAL generic MT5 demo engine, used by the optional backend worker.
 
-No trading strategy or old entry logic. Activation requires enabled=True from
-an external caller. Demo mode checks cannot prevent a terminal account switch
+No trading strategy or old entry logic. Activation requires a valid runtime
+configuration, an existing journal and enabled=True from the calling worker. Demo mode checks cannot prevent a terminal account switch
 at order_send. Not broker/Windows tested. Never use with a funded terminal.
 """
 import os

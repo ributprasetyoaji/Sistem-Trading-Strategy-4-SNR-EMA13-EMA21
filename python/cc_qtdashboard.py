@@ -2471,7 +2471,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         except ValueError as e:QMessageBox.warning(self,'PENGATURAN',str(e));return
         dlg=QDialog(self);dlg.setWindowTitle('PENGATURAN — DRAFT LOKAL');dlg.resize(590,480)
         lay=QVBoxLayout(dlg)
-        note=QLabel('DRAFT SAJA: tidak mengaktifkan entry, filter, pengelolaan posisi, atau notifikasi. Token tersimpan lokal tanpa enkripsi; lindungi folder dengan izin Windows.')
+        note=QLabel('Catatan dan Telegram masih draft. Pair, lot, news dan weekend dievaluasi terpisah. Token tersimpan lokal tanpa enkripsi; lindungi folder dengan izin Windows.')
         note.setWordWrap(True);note.setStyleSheet('color:#ffc857;font-weight:bold;');lay.addWidget(note)
         lay.addWidget(QLabel('Catatan / parameter untuk strategi mendatang (tidak dieksekusi)'))
         params=QTextEdit();params.setPlainText(d['parameters']);lay.addWidget(params)
@@ -2522,7 +2522,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             self.btn_halt.setText('SISTEM ERROR');self.btn_halt.setToolTip('File konfigurasi rusak; tidak ditimpa');return
         self.btn_halt.setEnabled(True)
         self.btn_halt.setText('SISTEM ON' if on else 'SISTEM OFF')
-        self.btn_halt.setToolTip('Filter dievaluasi, tetapi entry dan exit otomatis belum tersedia')
+        self.btn_halt.setToolTip('Kontrol entry; manajemen posisi demo dapat tetap berjalan. Strategi belum terpasang.')
         self._set_halt_appearance('on' if on else 'off')
 
     def _halt(self):
@@ -2592,7 +2592,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                 if code == 200:
                     try:
                         data = json.loads(body)
-                        if not isinstance(data, dict) or data.get("strategy_id") != "S4" or data.get("monitor_only") is not True:
+                        if not isinstance(data, dict) or data.get("strategy_id") != "S4" or (data.get("monitor_only") is not True and data.get("s4_runtime_protocol") != "S4_RUNTIME_V1"):
                             self.active_port = None
                             data = {"error": "wrong_engine"}
                             break
@@ -2993,8 +2993,11 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
 
         # Label bersumber status nyata, bukan contoh statis dari mockup.
         self.lb_system_footer.setText("MODE SIMULASI" if _sim_chart else "STATUS SISTEM TERKINI")
-        self.lb_modules_footer.setText("STRATEGI KOSONG · ENTRY & EXIT OTOMATIS OFF"
-            if s.get("strategy_empty") else "STATUS MODUL SISTEM")
+        if s.get("s4_runtime"):
+            self.lb_modules_footer.setText("RUNTIME DEMO EKSPERIMENTAL · " + ("STRATEGI KOSONG" if s.get("strategy_empty") else "STRATEGI TERHUBUNG"))
+        else:
+            self.lb_modules_footer.setText("STRATEGI KOSONG · ENTRY & EXIT OTOMATIS OFF"
+                if s.get("strategy_empty") else "STATUS MODUL SISTEM")
         # modules
         mods = s.get("modules") or {}
         keymap = {"SCANNER": "scanner", "STRATEGY": "strategy",
@@ -3021,6 +3024,14 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         # statusline: HTTP dapat hidup meskipun loop engine telah berhenti.
         if not conn:
             msg, c0 = "MT5 OFFLINE — DATA AKUN DAN POSISI TIDAK TERSEDIA", RED
+        elif s.get("s4_runtime"):
+            rt=s["s4_runtime"]
+            labels={"MENUNGGU_KONFIGURASI_RISIKO":"MENUNGGU KONFIGURASI RISIKO",
+                    "MENUNGGU_LOGIKA_STRATEGI":"MESIN TERHUBUNG — MENUNGGU LOGIKA STRATEGI",
+                    "RUNTIME_DEMO_NONAKTIF":"RUNTIME DEMO OFF",
+                    "WORKER_TIDAK_MERESPONS":"WORKER TIDAK MERESPONS"}
+            state=rt.get("state", "STATUS TIDAK DIKETAHUI")
+            msg, c0 = "DEMO EKSPERIMENTAL — " + labels.get(state, str(state).replace('_',' ')), AMBER
         elif s.get("monitor_only"):
             msg, c0 = "FILTER DIEVALUASI — ENTRY & EXIT OTOMATIS BELUM ADA", AMBER
         elif s.get("engine_stale"):
