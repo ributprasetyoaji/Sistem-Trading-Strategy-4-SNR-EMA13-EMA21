@@ -78,11 +78,29 @@ class ConnectedRuntime:
             with open(self.config_path,encoding='utf-8') as f:config=json.load(f)
         except FileNotFoundError:raise ValueError('MENUNGGU_KONFIGURASI_RISIKO')
         except (json.JSONDecodeError,UnicodeError):raise ValueError('KONFIGURASI_RUNTIME_INVALID')
-        if not isinstance(config,dict) or set(config)!={'version','enabled','server','login','magic','limits'} or type(config.get('version')) is not int or config['version']!=1 or type(config.get('enabled')) is not bool:
+        if not isinstance(config,dict) or type(config.get('version')) is not int or type(config.get('enabled')) is not bool:
             raise ValueError('KONFIGURASI_RUNTIME_INVALID')
         if config['enabled'] is not True:raise ValueError('RUNTIME_DEMO_NONAKTIF')
-        if not isinstance(config['limits'],dict) or set(config['limits'])!={'max_loss_per_order','max_spread_points','estimated_round_trip_cost','max_daily_loss','max_open_positions','max_tick_age_seconds','deviation_points'}:raise ValueError('BATAS_RISIKO_BELUM_LENGKAP')
-        limits=Limits(**config['limits']);limits.validate()
+        if config['version']==1:
+            if set(config)!={'version','enabled','server','login','magic','limits'}:raise ValueError('KONFIGURASI_RUNTIME_INVALID')
+            if not isinstance(config['limits'],dict) or set(config['limits'])!={'max_loss_per_order','max_spread_points','estimated_round_trip_cost','max_daily_loss','max_open_positions','max_tick_age_seconds','deviation_points'}:raise ValueError('BATAS_RISIKO_BELUM_LENGKAP')
+            if config['limits']['max_spread_points'] is None:raise ValueError('BATAS_RISIKO_BELUM_LENGKAP')
+            limits=Limits(**config['limits'])
+        elif config['version']==2:
+            # Explicit opt-in only; account identity and journal are never
+            # created/inferred. This is not entry authorization or a baseline.
+            if set(config)!={'version','enabled','server','login','magic'}:raise ValueError('KONFIGURASI_RUNTIME_INVALID')
+            account=self.monitor.api.account_info()
+            if account is None or (getattr(account,'server',None),str(getattr(account,'login',None)))!=(config['server'],config['login']):raise ValueError('IDENTITAS_AKUN_BERUBAH')
+            if type(getattr(account,'trade_mode',None)) is not int or account.trade_mode!=getattr(self.monitor.api,'ACCOUNT_TRADE_MODE_DEMO',None):raise ValueError('BUKAN_AKUN_DEMO')
+            currency=getattr(account,'currency',None)
+            if currency not in ('USD','IDR'):raise ValueError('MATA_UANG_AKUN_TIDAK_DIDUKUNG')
+            limits=Limits(max_loss_per_order='15' if currency=='USD' else '270000',max_spread_points=None,
+                estimated_round_trip_cost='0',max_daily_loss='45' if currency=='USD' else '810000',
+                max_open_positions=2,max_tick_age_seconds=5,deviation_points=20,
+                commission_usd_per_lot='7',position_limit_s4_only=True)
+        else:raise ValueError('KONFIGURASI_RUNTIME_INVALID')
+        limits.validate()
         if self.journal_path.is_symlink():raise ValueError('JOURNAL_TIDAK_AMAN')
         journal=DemoJournal(self.journal_path,config['server'],config['login'],config['magic'])
         # Opening is explicit and read-only here. Never silently create a journal

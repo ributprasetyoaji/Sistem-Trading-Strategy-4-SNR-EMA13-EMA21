@@ -59,11 +59,16 @@ class Limits:
     max_open_positions:int
     max_tick_age_seconds:int
     deviation_points:int
+    # Optional new S4 policy; legacy v1 callers retain their original behavior.
+    commission_usd_per_lot:object=None
+    position_limit_s4_only:bool=False
 
     def validate(self):
-        loss=number(self.max_loss_per_order);spread=number(self.max_spread_points,allow_zero=True)
+        loss=number(self.max_loss_per_order);spread=None if self.max_spread_points is None else number(self.max_spread_points,allow_zero=True)
         costs=number(self.estimated_round_trip_cost,allow_zero=True)
         number(self.max_daily_loss)
+        if self.commission_usd_per_lot is not None:number(self.commission_usd_per_lot,allow_zero=True)
+        if type(self.position_limit_s4_only) is not bool:raise ValueError('BATAS_POSISI_INVALID')
         if type(self.max_open_positions) is not int or not 1<=self.max_open_positions<=100:raise ValueError('BATAS_POSISI_INVALID')
         if type(self.max_tick_age_seconds) is not int or not 1<=self.max_tick_age_seconds<=60:raise ValueError('BATAS_TICK_INVALID')
         if type(self.deviation_points) is not int or not 0<=self.deviation_points<=10000:raise ValueError('DEVIASI_INVALID')
@@ -164,7 +169,7 @@ class DemoEngine:
         point=number(getattr(si,'point',None));step=number(getattr(si,'trade_tick_size',None))
         stops=number(getattr(si,'trade_stops_level',None),allow_zero=True)
         number(getattr(si,'trade_freeze_level',None),allow_zero=True)
-        if not for_exit and (ask-bid)/point>number(self.limits.max_spread_points,allow_zero=True):raise ValueError('SPREAD_TERLALU_BESAR')
+        if not for_exit and self.limits.max_spread_points is not None and (ask-bid)/point>number(self.limits.max_spread_points,allow_zero=True):raise ValueError('SPREAD_TERLALU_BESAR')
         return si,bid,ask,point,step,stops
 
     def set_daily_reference(self, day, opening_equity):
@@ -218,7 +223,8 @@ class DemoEngine:
                 if any(p['magic']==self.journal.identity[2] and number(p['sl'],allow_zero=True)==0 for p in rows):raise ValueError('POSISI_S4_TANPA_SL')
                 if any(p['symbol'].upper()==candidate.symbol.upper() for p in rows):raise ValueError('PAIR_SUDAH_MEMILIKI_POSISI')
                 if any(sym.upper()==candidate.symbol.upper() for _,sym in pend):raise ValueError('PAIR_MEMILIKI_PENDING_ORDER')
-                if len(rows)>=self.limits.max_open_positions:raise ValueError('BATAS_POSISI_TERCAPAI')
+                count=sum(p['magic']==self.journal.identity[2] for p in rows) if self.limits.position_limit_s4_only else len(rows)
+                if count>=self.limits.max_open_positions:raise ValueError('BATAS_POSISI_TERCAPAI')
                 self._daily_guard(acc)
                 volume=number(control['lot']);sl=number(candidate.sl);tp=number(candidate.tp,allow_zero=True)
                 if sl%step!=0 or (tp and tp%step!=0):raise ValueError('SL_TP_TIDAK_SESUAI_TICK_SIZE')
@@ -229,6 +235,10 @@ class DemoEngine:
                     kind=constant(a,'ORDER_TYPE_SELL');price=bid
                     if sl<=ask or sl-ask<stops*point or (tp and (tp>=ask or ask-tp<stops*point)):raise ValueError('SL_TP_TIDAK_VALID')
                 risk_limit,_,cost=self.limits.validate()
+                if self.limits.commission_usd_per_lot is not None:
+                    if acc.currency not in ('USD','IDR'):raise ValueError('MATA_UANG_AKUN_TIDAK_DIDUKUNG')
+                    cost=number(self.limits.commission_usd_per_lot,allow_zero=True)*volume
+                    if acc.currency=='IDR':cost*=Decimal('18000')
                 pnl=number(a.order_calc_profit(kind,candidate.symbol,float(volume),float(price),float(sl)),signed=True)
                 if pnl>=0 or -pnl+cost>risk_limit:raise ValueError('RISIKO_SL_MELEBIHI_BATAS')
                 margin=number(a.order_calc_margin(kind,candidate.symbol,float(volume),float(price)),allow_zero=True)

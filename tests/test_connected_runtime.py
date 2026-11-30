@@ -25,7 +25,9 @@ def configured(tmp):
         for p in rows:p.price_current=2000.;p.profit=0.
         return rows
     b.positions_get=positions
-    cfg={'version':1,'enabled':True,'server':'FAKE','login':'123','magic':8455001,'limits':asdict(old.limits)}
+    old_limits=asdict(old.limits)
+    old_limits.pop('commission_usd_per_lot');old_limits.pop('position_limit_s4_only')
+    cfg={'version':1,'enabled':True,'server':'FAKE','login':'123','magic':8455001,'limits':old_limits}
     (tmp/'s4_demo_runtime.json').write_text(json.dumps(cfg))
     # Existing journal is explicitly provisioned by the test helper.
     (tmp/'demo.sqlite').rename(tmp/'s4_demo_runtime.sqlite')
