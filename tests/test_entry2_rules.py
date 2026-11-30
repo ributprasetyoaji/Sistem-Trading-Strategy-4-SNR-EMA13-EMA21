@@ -104,7 +104,7 @@ def test_idr_trailing_thresholds(profit,target):
 
 
 def test_usd_rate_initial_sl_daily_and_trailing():
-    assert R.stop_budget('USD')==Decimal(15) and R.stop_budget('IDR')==Decimal(270000)
+    assert R.stop_budget('USD')==Decimal(210000)/Decimal(18000) and R.stop_budget('IDR')==Decimal(210000)
     assert R.daily_limit('USD')==Decimal(45) and R.daily_limit('IDR')==Decimal(810000)
     assert R.trailing_target('15','USD')==Decimal(200000)/18000
     assert R.trailing_target(Decimal(345000)/18000,'USD')==Decimal(275000)/18000

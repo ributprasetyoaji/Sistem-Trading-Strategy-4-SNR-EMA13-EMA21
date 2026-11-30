@@ -18,9 +18,9 @@ def trail(side='BUY',**kw):
     if side=='SELL':args.update(bid='1997.8',ask='1998',existing_sl='2002')
     args.update(kw);return trailing_plan(**args)
 
-@pytest.mark.parametrize('side,sl',[('BUY',Decimal('1998.70')),('SELL',Decimal('2001.50'))])
+@pytest.mark.parametrize('side,sl',[('BUY',Decimal('1999.04')),('SELL',Decimal('2001.16'))])
 def test_initial_stop_budget_with_spread(side,sl):
-    r=initial(side);assert r['ok'] and r['sl']==sl and r['estimated_gross_loss']==15 and not r['order_allowed']
+    r=initial(side);assert r['ok'] and r['sl']==sl and r['estimated_gross_loss']==Decimal('11.6') and r['budget']==Decimal(210000)/Decimal(18000) and not r['order_allowed']
 
 def test_stop_level_and_unavailable_calculation_fail_closed():
     assert initial(stops_points='2000')['reason']=='STOP_MINIMUM_MELEBIHI_BUDGET'

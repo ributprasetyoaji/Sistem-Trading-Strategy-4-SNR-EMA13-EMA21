@@ -181,7 +181,7 @@ def test_two_pass_upgrade_from_480_preserves_user_data(tmp_path):
     assert old.install_zip(archive.getvalue(),tmp_path)==19
     assert not (tmp_path/'experimental').exists()
     spec=importlib.util.spec_from_file_location('test_installed_updater',tmp_path/'python'/'update_monitor.py');installed=importlib.util.module_from_spec(spec);spec.loader.exec_module(installed)
-    assert installed.install_zip(archive.getvalue(),tmp_path)==29
+    assert installed.install_zip(archive.getvalue(),tmp_path)==30
     assert (tmp_path/'experimental'/'paper_engine.py').read_bytes()==(repo/'experimental'/'paper_engine.py').read_bytes()
     assert (tmp_path/'data'/'state.json').read_text()=='saved'
     assert (tmp_path/'TOKEN.txt').read_text()=='protected'
@@ -201,7 +201,7 @@ def test_two_pass_upgrade_from_481_includes_experimental_gateway(tmp_path):
     assert old.install_zip(archive.getvalue(),tmp_path)==22
     assert not (tmp_path/'experimental'/'mt5_demo_engine.py').exists()
     spec=importlib.util.spec_from_file_location('test_installed_updater_482',tmp_path/'python'/'update_monitor.py');installed=importlib.util.module_from_spec(spec);spec.loader.exec_module(installed)
-    assert installed.install_zip(archive.getvalue(),tmp_path)==29
+    assert installed.install_zip(archive.getvalue(),tmp_path)==30
     assert (tmp_path/'experimental'/'mt5_demo_engine.py').read_bytes()==(repo/'experimental'/'mt5_demo_engine.py').read_bytes()
     assert (tmp_path/'data'/'state.json').read_text()=='saved'
 
@@ -218,7 +218,7 @@ def test_two_pass_upgrade_from_482_includes_connected_runtime(tmp_path):
     assert old.install_zip(archive.getvalue(),tmp_path)==25
     assert not (tmp_path/'experimental'/'connected_runtime.py').exists()
     spec=importlib.util.spec_from_file_location('test_installed_updater_483',tmp_path/'python'/'update_monitor.py');installed=importlib.util.module_from_spec(spec);spec.loader.exec_module(installed)
-    assert installed.install_zip(archive.getvalue(),tmp_path)==29
+    assert installed.install_zip(archive.getvalue(),tmp_path)==30
     assert (tmp_path/'experimental'/'connected_runtime.py').read_bytes()==(repo/'experimental'/'connected_runtime.py').read_bytes()
     assert (tmp_path/'data'/'state.json').read_text()=='saved'
 
@@ -235,7 +235,24 @@ def test_two_pass_upgrade_from_483_adds_entry2_simulation_without_touching_data(
     assert old.install_zip(archive.getvalue(),tmp_path)==26
     assert not (tmp_path/'experimental'/'entry2_rules.py').exists()
     spec=importlib.util.spec_from_file_location('test_installed_updater_484',tmp_path/'python'/'update_monitor.py');installed=importlib.util.module_from_spec(spec);spec.loader.exec_module(installed)
-    assert installed.install_zip(archive.getvalue(),tmp_path)==29
+    assert installed.install_zip(archive.getvalue(),tmp_path)==30
     assert (tmp_path/'experimental'/'entry2_rules.py').read_bytes()==(repo/'experimental'/'entry2_rules.py').read_bytes()
     assert (tmp_path/'experimental'/'entry2_daily_ledger.py').read_bytes()==(repo/'experimental'/'entry2_daily_ledger.py').read_bytes()
+    assert (tmp_path/'data'/'state.json').read_text()=='saved' and (tmp_path/'TOKEN.txt').read_text()=='protected'
+
+
+def test_two_pass_upgrade_from_484_adds_stop_planner(tmp_path):
+    import io,zipfile,importlib.util
+    import update_monitor as new
+    repo=Path(__file__).resolve().parents[1];(tmp_path/'python').mkdir();(tmp_path/'data').mkdir()
+    (tmp_path/'data'/'state.json').write_text('saved');(tmp_path/'TOKEN.txt').write_text('protected')
+    spec=importlib.util.spec_from_file_location('test_updater_484',repo/'tests'/'fixtures'/'update_monitor_484.py');old=importlib.util.module_from_spec(spec);spec.loader.exec_module(old)
+    archive=io.BytesIO()
+    with zipfile.ZipFile(archive,'w') as z:
+        for rel in new.ALLOWED:z.writestr('project-main/'+rel,(repo/rel).read_bytes())
+    assert old.install_zip(archive.getvalue(),tmp_path)==29
+    assert not (tmp_path/'experimental'/'entry2_stop_planner.py').exists()
+    spec=importlib.util.spec_from_file_location('test_installed_updater_485',tmp_path/'python'/'update_monitor.py');installed=importlib.util.module_from_spec(spec);spec.loader.exec_module(installed)
+    assert installed.install_zip(archive.getvalue(),tmp_path)==30
+    assert (tmp_path/'experimental'/'entry2_stop_planner.py').read_bytes()==(repo/'experimental'/'entry2_stop_planner.py').read_bytes()
     assert (tmp_path/'data'/'state.json').read_text()=='saved' and (tmp_path/'TOKEN.txt').read_text()=='protected'

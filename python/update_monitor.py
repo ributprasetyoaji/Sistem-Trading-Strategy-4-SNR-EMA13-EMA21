@@ -14,7 +14,7 @@ PROGRAM_FILES=('command_center.py','cc_monitor_mt5.py','cc_qtdashboard.py','upda
     'cc_tkdashboard.py','github_hist.py','market_guard.py')
 EXPERIMENTAL_FILES=('README.md','paper_engine.py','mt5_readiness_diagnostic.py',
     'MT5_ENGINE_WIP.md','demo_order_journal.py','mt5_demo_engine.py','connected_runtime.py',
-    'entry2_rules.py','entry2_daily_ledger.py','ENTRY2_SIMULASI_WIP.md')
+    'entry2_rules.py','entry2_daily_ledger.py','entry2_stop_planner.py','ENTRY2_SIMULASI_WIP.md')
 ALLOWED={'python/'+p for p in PROGRAM_FILES}|{'experimental/'+p for p in EXPERIMENTAL_FILES}|{'requirements.txt'}
 MAX_ZIP=20*1024*1024
 
