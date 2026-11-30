@@ -1,6 +1,10 @@
-# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.88
+# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.89
 
 Aplikasi membaca akun, posisi, harga dan chart dari MT5, mengevaluasi switch pair, lot, news dan weekend, dan menjalankan worker demo eksperimental. **Sinyal Entry-2 S4 tampil sebagai simulasi; strategi belum terhubung ke eksekusi order.** Tanpa konfigurasi risiko dan jurnal yang dibuat dengan sengaja, worker hanya menunggu dan tidak mengirim transaksi. Jika dikonfigurasi, ia dapat menutup posisi S4 yang sudah terverifikasi; jalur MT5 ini belum diuji pada broker nyata. `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed=False` pada evaluator monitor hanya berarti evaluator itu tidak memberikan otorisasi; nilai tersebut **bukan saklar pemutus order pada worker**.
+
+## Pembaruan 4.89: kebijakan risiko v2 (belum trading otomatis)
+
+Updater membawa kode kebijakan v2 untuk demo: tanpa batas spread, estimasi komisi USD 7/lot pulang-pergi, maksimum dua posisi S4, tick 5 detik, deviasi 20 point, dan batas Rp270.000/entry serta Rp810.000/hari (USD/IDR, kurs Rp18.000). Versi ini **tidak otomatis membuat atau mengubah konfigurasi dan jurnal**, tidak mengubah konfigurasi v1, dan tidak mengaktifkan entry. Setup dashboard, provider Entry-2, guard P&L broker dan baseline 00 WIB, trailing broker, serta estimasi swap pada pemeriksaan entry belum selesai. Jangan menganggap target SL menjamin rugi maksimal: spread, biaya, swap, gap dan slippage dapat memperbesar rugi. Lihat `experimental/ENTRY2_SIMULASI_WIP.md` untuk rincian keterbatasan.
 
 ## Tampilan akun, indikator dan log
 

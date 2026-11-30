@@ -2,6 +2,10 @@
 
 Sumber aturan: `uploads/LOGIC ENTRY-2.txt` dan klarifikasi pengguna. Versi updater menyertakan modul simulasi dan menampilkan pratinjau sinyal di dashboard, **bukan mengaktifkan transaksi otomatis**.
 
+## Pembaruan risiko v2 — masih belum siap trading
+
+Kode updater 4.89 menyertakan kebijakan v2 demo: tanpa batas spread; estimasi komisi USD 3,50 per lot per sisi, total USD 7/lot pulang-pergi (dikalikan lot dan untuk IDR memakai kurs tetap Rp18.000/USD); maksimum dua posisi bermagic S4; tick maksimal 5 detik; deviasi 20 point. Pair dengan posisi apa pun tetap memblokir entry. SL target Rp270.000 dan batas harian S4 Rp810.000. Ini tidak membuat konfigurasi/jurnal, tidak memigrasi konfigurasi v1, dan belum tersedia lewat setup dashboard. Meskipun engine v2 dapat dimuat dengan konfigurasi dan jurnal yang cocok, guard broker belum terpasang dan provider Entry-2 belum terhubung: entry default tetap diblokir. Pemeriksaan engine memperhitungkan estimasi komisi, **belum memperhitungkan estimasi swap**, sehingga tidak boleh diklaim memenuhi SL net. Konfigurasi manual dapat mengelola/menutup posisi demo S4 milik jurnal. Hasil broker, biaya, slip dan risiko pergantian akun belum teruji. Jangan menyuntik guard palsu untuk memaksa entry.
+
 ## Yang sudah dibuat
 
 - `entry2_rules.py` mengevaluasi H1/M5/M1 dengan candle tutup, bias EMA dan penolakan Bollinger; mengembalikan informasi sinyal, bukan `Candidate` atau perintah order. Data tidak mutakhir/tidak valid memblokir sinyal. Sinyal M1 harus terbentuk setelah H1 setup tutup. Monitor menampilkan preview pada pair ON; hasil tidak dipakai sebagai perintah order.
