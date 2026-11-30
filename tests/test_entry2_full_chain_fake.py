@@ -18,6 +18,7 @@ from experimental.connected_runtime import ConnectedRuntime
 from experimental.mt5_demo_engine import Candidate
 from experimental.entry2_rules import evaluate
 from experimental.entry2_stop_planner import initial_plan
+from experimental.entry2_strategy_wip import Entry2Strategy
 from experimental.entry2_daily_ledger import SimulationLedger,WIB
 from cc_s4_schedule import DashboardDraft,ScheduleStore
 from test_connected_runtime import configured
@@ -57,24 +58,11 @@ def prepare(tmp,monkeypatch,*,side='BUY',baseline=True,commission='0.5',swap='-0
         if not status['allow_entry']:raise ValueError('BATAS_RUGI_S4_TERCAPAI')
     engine._daily_guard=fake_guard
     runtime._engine=lambda:engine
-    calls=[]
-    def provider(snapshot,chart):
-        bars=[chart('XAUUSDm',tf,500) for tf in ('H1','M5','M1')]
-        if not all(c.get('ok') for c in bars):return {'candidate':None}
-        signal=evaluate(symbol='XAUUSDm',h1=bars[0]['ohlc'],m5=bars[1]['ohlc'],m1=bars[2]['ohlc'],now=now)
-        calls.append(signal)
-        if not signal['signal']:return {'candidate':None}
-        # Explicit synthetic fee assumptions; no default or broker claim.
-        si=b.symbol_info('XAUUSDm');tick=b.symbol_info_tick('XAUUSDm')
-        conf=DashboardDraft(tmp/'dashboard_draft.json').snapshot();lot=conf['pairs']['XAUUSDM']['lot']
-        def broker_profit(side,symbol,volume,entry,stop):
-            return b.order_calc_profit(b.ORDER_TYPE_BUY if side=='BUY' else b.ORDER_TYPE_SELL,symbol,volume,entry,stop)
-        plan=initial_plan(side=signal['signal'],symbol='XAUUSDm',currency='USD',volume=lot,
-            bid=tick.bid,ask=tick.ask,tick_size=si.trade_tick_size,point=si.point,stops_points=si.trade_stops_level,
-            estimated_commission=commission,estimated_swap_pnl=swap,calc_profit=broker_profit)
-        if not plan['ok']:return {'candidate':None}
-        return {'candidate':Candidate(signal['signal_id'],'XAUUSDm',signal['signal'],str(plan['sl']),'0')}
+    # Real WIP signal provider, but still explicitly injected only in this fake
+    # test: released runtime does not construct or attach it.
+    provider=Entry2Strategy(b,fee_estimator=lambda *args:{'commission':commission,'swap_pnl':swap},max_tick_age_seconds=15)
     runtime.strategy=provider
+    calls=provider.decisions
     return runtime,b,data,pnl,calls,ledger,now
 
 @pytest.mark.parametrize('side',['BUY','SELL'])
@@ -149,7 +137,8 @@ def test_injected_news_filter_blocks_and_then_closes_fake_owned_position(tmp_pat
     store.save(d,snap['revision'],news_confirmed=True)
     r=runtime.run_once()
     assert r['state']=='EXIT_SELESAI_TANPA_ENTRY' and b.send_count==2 and not b.positions
-    assert runtime.run_once()['state']=='NEWS_BLOKIR' and b.send_count==2
+    assert runtime.run_once()['state']=='SIKLUS_DEMO_SELESAI' and b.send_count==2
+    assert runtime.monitor.status()['scanner'][0]['controls']['reason']=='NEWS_BLOKIR'
 
 
 def test_partial_fill_stays_uncertain_and_cannot_retry_fake(tmp_path,monkeypatch):
@@ -184,3 +173,38 @@ def test_released_default_runtime_does_not_activate_entry2(tmp_path,monkeypatch)
     result=released.run_once()
     assert result['state']=='MENUNGGU_LOGIKA_STRATEGI' and not result['strategy_attached']
     assert b.send_count==0
+
+
+def test_provider_rejects_stale_tick_before_fake_order(tmp_path,monkeypatch):
+    runtime,b,data,pnl,calls,ledger,now=prepare(tmp_path,monkeypatch)
+    b.tick.time=now-30  # monitor accepts up to 120 seconds; provider requires 15
+    r=runtime.run_once()
+    assert r['state']=='SIKLUS_DEMO_SELESAI' and b.send_count==0
+    assert calls[-1]['reason']=='RENCANA_ENTRY_BELUM_TERSEDIA'
+
+
+def test_provider_does_not_send_when_account_switches_during_profit_calc(tmp_path,monkeypatch):
+    runtime,b,data,pnl,calls,ledger,now=prepare(tmp_path,monkeypatch)
+    original=b.order_calc_profit
+    def switch(*args):
+        val=original(*args);b.account.trade_mode=2;return val
+    b.order_calc_profit=switch
+    r=runtime.run_once()
+    assert b.send_count==0 and calls[-1]['reason']=='RENCANA_ENTRY_BELUM_TERSEDIA'
+    assert r['state']=='BUKAN_AKUN_DEMO'
+
+
+@pytest.mark.parametrize('side',['BUY','SELL'])
+def test_background_worker_automatically_enters_with_fake_broker(tmp_path,monkeypatch,side):
+    # Unlike run_once tests, this exercises the polling worker itself.
+    runtime,b,data,pnl,calls,ledger,now=prepare(tmp_path,monkeypatch,side=side)
+    runtime.interval=.5
+    runtime.start()
+    try:
+        deadline=time.monotonic()+3
+        while time.monotonic()<deadline and b.send_count==0:time.sleep(.01)
+        assert b.send_count==1 and len(b.positions)==1
+        assert b.positions[0].type==(b.ORDER_TYPE_BUY if side=='BUY' else b.ORDER_TYPE_SELL)
+    finally:
+        assert runtime.stop()
+        runtime.monitor.close()
