@@ -2,9 +2,10 @@
 rem S4_SAFETY_458 - S4_RUNTIME_COMPATIBLE_483
 setlocal
 cd /d "%~dp0"
-title RBT FX - RUNTIME MT5 DEMO EKSPERIMENTAL
-echo RUNTIME DEMO EKSPERIMENTAL - belum diuji pada broker nyata.
-echo Strategi kosong; jika runtime dikonfigurasi, posisi S4 dapat dikelola.
+title RBT FX - AKUN DEMO - DATA PASAR MT5
+echo AKUN DEMO - DATA PASAR DARI TERMINAL MT5 YANG DIPILIH.
+echo Periksa koneksi dan apakah harga masih mutakhir; belum diuji broker.
+echo Entry otomatis belum terhubung; jika runtime dikonfigurasi, posisi S4 dapat dikelola.
 echo Jangan gunakan terminal yang memiliki akses ke akun live.
 echo Program ini TIDAK menghentikan EA atau robot lain pada MT5.
 where python >nul 2>nul || (echo Python tidak ditemukan. & pause & exit /b 1)

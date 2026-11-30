@@ -7,6 +7,7 @@ close requests. Do not use against a funded terminal. No Windows/broker tests.
 """
 import copy
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -20,14 +21,53 @@ class ConnectedRuntime:
         self.config_path=Path(monitor.data_dir)/'s4_demo_runtime.json'
         self.journal_path=Path(monitor.data_dir)/'s4_demo_runtime.sqlite'
         self._lock=threading.Lock();self._stop=threading.Event();self._thread=None
+        self._events=[]
         self._latest={'worker_running':False,'engine_attached':False,'strategy_attached':strategy is not None,
                       'real_broker_tested':False,'state':'WORKER_BELUM_DIMULAI','updated_at':time.time()}
+        self._event('INFO','Runtime S4 siap memulai; entry belum tentu aktif')
+
+    def _event_locked(self, tag, message):
+        ts=time.strftime('%d/%m %H:%M:%S WIB',time.gmtime(time.time()+25200))
+        self._events.append({'ts':ts,'tag':tag,'msg':message})
+        del self._events[:-100]
+
+    def _event(self, tag, message):
+        with self._lock:self._event_locked(tag,message)
 
     def _set(self, **values):
-        with self._lock:self._latest.update(values,updated_at=time.time())
+        with self._lock:
+            state=values.get('state')
+            if state is not None and state!=self._latest.get('state'):
+                # Only known-shaped status codes enter the log; no exception
+                # text or credentials are copied from untrusted providers.
+                code=state if isinstance(state,str) and re.fullmatch(r'[A-Z0-9_]{1,100}',state) else 'RUNTIME_GAGAL'
+                self._event_locked('INFO','STATUS S4: '+code.replace('_',' '))
+            self._latest.update(values,updated_at=time.time())
+
+    def _record_cycle(self, result, candidate=None):
+        if not isinstance(result,dict):return
+        for res in result.get('exits',[]):
+            if not isinstance(res,dict) or res.get('attempted') is not True:continue
+            ticket=res.get('ticket');suffix=' ticket '+str(ticket) if type(ticket) is int and ticket>0 else ''
+            if res.get('ok') is True:self._event('CLOSE','Close S4 terverifikasi terbatas'+suffix)
+            else:self._event('INFO','Permintaan close S4 belum terverifikasi'+suffix)
+        res=result.get('entry')
+        if isinstance(res,dict) and res.get('attempted') is True:
+            side=candidate.side if type(candidate) is Candidate and candidate.side in ('BUY','SELL') else 'ENTRY'
+            sym=candidate.symbol if type(candidate) is Candidate and isinstance(candidate.symbol,str) and re.fullmatch(r'[A-Za-z0-9._-]{1,32}',candidate.symbol) else ''
+            desc=side+(' '+sym if sym else '')
+            ticket=res.get('ticket');suffix=' ticket '+str(ticket) if type(ticket) is int and ticket>0 else ''
+            if res.get('ok') is True:self._event(side,desc+' terverifikasi terbatas'+suffix)
+            else:self._event('INFO',desc+' dikirim; hasil belum terverifikasi'+suffix)
+            emergency=res.get('emergency_exit')
+            if isinstance(emergency,dict) and emergency.get('attempted') is True:
+                if emergency.get('ok') is True:self._event('CLOSE','Close darurat S4 terverifikasi terbatas'+suffix)
+                else:self._event('INFO','Close darurat S4 belum terverifikasi'+suffix)
 
     def latest(self):
-        with self._lock:data=copy.deepcopy(self._latest)
+        with self._lock:
+            data=copy.deepcopy(self._latest)
+            data['log']=copy.deepcopy(self._events)
         if data['worker_running'] and time.time()-data['updated_at']>max(10,4*self.interval):
             data.update(worker_running=False,engine_attached=False,state='WORKER_TIDAK_MERESPONS')
         return data
@@ -59,6 +99,7 @@ class ConnectedRuntime:
                 self.monitor._connected()
                 # Manage owned positions/news first, independent of strategy.
                 result=engine.cycle()
+                self._record_cycle(result)
                 if not result.get('ok'):
                     self._set(engine_attached=True,state=result.get('reason','SIKLUS_GAGAL'))
                     return self.latest()
@@ -77,6 +118,7 @@ class ConnectedRuntime:
                 candidate=decision.get('candidate')
                 if candidate is not None and type(candidate) is not Candidate:raise ValueError('KANDIDAT_STRATEGI_INVALID')
                 result=engine.cycle(candidate=candidate,exit_tickets=decision.get('exit_tickets',()))
+                self._record_cycle(result,candidate)
                 if not result.get('ok'):
                     self._set(engine_attached=True,strategy_attached=True,state=result.get('reason','SIKLUS_GAGAL'))
                 else:self._set(engine_attached=True,strategy_attached=True,state='SIKLUS_DEMO_SELESAI')

@@ -8,6 +8,7 @@ Sumber data: http://127.0.0.1:8082/api/status (S4).
 Dependensi: PySide6-Essentials (fallback Tk: cc_tkdashboard.py).
 """
 import json
+import html as html_lib
 import os
 from cc_s4_schedule import ScheduleStore, DashboardDraft
 import math
@@ -1129,6 +1130,68 @@ class LED(QWidget):
         p.drawEllipse(QPointF(9, 9), 3.2, 3.2)
 
 
+def _hl2(ohlc):
+    """Rataan harga (H+L)/2 per candle -- dasar semua indikator (user)."""
+    return [(float(k[2]) + float(k[3])) / 2.0 for k in ohlc]
+
+
+def _ema_series(vals, period):
+    """EMA eksponensial (metode EXPONENTIAL, user): seed = SMA period
+    pertama; sebelum bar ke period-1 = None (belum valid)."""
+    n = len(vals)
+    if period < 1 or n < period:
+        return [None] * n
+    out = [None] * n
+    k = 2.0 / (period + 1.0)
+    prev = sum(vals[:period]) / float(period)
+    out[period - 1] = prev
+    for i in range(period, n):
+        prev = vals[i] * k + prev * (1.0 - k)
+        out[i] = prev
+    return out
+
+
+def _bb_series(vals, period=20, dev=2.1):
+    """Bollinger Bands di atas vals (user: periode 20, selisih 2.1,
+    stddev populasi spt MT5).  Return (mid, upper, lower); None sebelum
+    bar ke period-1."""
+    n = len(vals)
+    mid = [None] * n
+    up = [None] * n
+    lo = [None] * n
+    if n < period:
+        return mid, up, lo
+    for i in range(period - 1, n):
+        w = vals[i - period + 1:i + 1]
+        m = sum(w) / float(period)
+        sd = (sum((x - m) ** 2 for x in w) / float(period)) ** 0.5
+        mid[i] = m
+        up[i] = m + dev * sd
+        lo[i] = m - dev * sd
+    return mid, up, lo
+
+
+def _awesome_series(ohlc):
+    """Awesome Oscillator standar: SMA 5(HL/2) - SMA 34(HL/2).
+
+    None sampai tersedia 34 candle; dihitung pada seluruh histori sebelum
+    pemotongan viewport, sehingga zoom tidak mengubah nilai indikator.
+    """
+    vals = _hl2(ohlc)
+    out = [None] * len(vals)
+    for i in range(33, len(vals)):
+        fast = math.fsum(vals[i-4:i+1]) / 5.0
+        slow = math.fsum(vals[i-33:i+1]) / 34.0
+        out[i] = fast - slow
+    return out
+
+
+# ---- warna indikator chart (user v4.50) ----
+_EMA21_C = "#ff9f2e"      # EMA21 ORANGE
+_EMA8_C = "#128a45"       # EMA8 HIJAU TUA
+_BB_L_C = "#565b7a"       # BB upper/lower ABU-ABU TIPIS
+
+
 def _chart_x_geometry(total, zoom, width):
     """Visibilitas dan grid X bersama chart harga serta histogram AO."""
     vis = max(10, min(total, int(round(total / zoom))))
@@ -1136,6 +1199,12 @@ def _chart_x_geometry(total, zoom, width):
     step = max(1.0, (width - 56 - 8) / float(actual))
     cw = min(48.0, max(0.8, step * 0.72))
     return vis, step, cw
+
+
+def _ao_color(value, previous):
+    if previous is None or value == previous:
+        return DIM
+    return GRN if value > previous else RED
 
 
 def _chart_geometry(ohlc, series, zoom, width, sl=None, tp=None, pan_y=0.0):
@@ -1197,6 +1266,18 @@ def _chart_source_display(source):
                       if part.strip() and part.strip().upper() != "SIMULASI")
 
 
+def _account_market_label(mode, connected, scanner):
+    """Account type is independent from whether market ticks are fresh."""
+    if not connected:return "MT5 OFFLINE"
+    if mode == "LIVE":return "AKUN LIVE · ENTRY LIVE BELUM DIIZINKAN"
+    if mode != "DEMO":return "MODE AKUN TIDAK DIIZINKAN"
+    label="AKUN DEMO · DATA PASAR MT5"
+    if not scanner:return label + " · HARGA BELUM TERSEDIA"
+    if not any(isinstance(r,dict) and r.get("status") == "MONITOR" for r in scanner):
+        return label + " · HARGA LAMA"
+    return label
+
+
 class Chart(QWidget):
     """Chart kustom mewah: legend OHLC hover, glow, gradient, gold pill."""
 
@@ -1210,10 +1291,16 @@ class Chart(QWidget):
         self.zoom = 1.0             # v4.52 (user): 1.0 = lihat semua
         self.pan_y = 0.0            # pergeseran relatif terhadap tinggi viewport
         self._drag_y = None
-        self.setToolTip("Scroll: zoom. Tahan klik kiri untuk geser atas/bawah. FIT: reset.")
+        self.ao_values = []
+        self.setToolTip("EMA/BB/AO chart: HL/2. Pratinjau sinyal Entry-2: Close. "
+                        "AO: SMA 5 dan SMA 34 pada HL/2. Scroll: zoom. "
+                        "Tahan klik kiri pada grafik harga untuk geser atas/bawah. FIT: reset.")
 
     def _price_height(self):
-        return self.height()
+        """Ruang harga dan AO berbagi widget chart, tanpa panel baru."""
+        total = self.height()
+        ao_height = min(86, max(58, int(total * 0.24)))
+        return max(1, total - ao_height)
 
     def _reset_pan(self):
         self.pan_y = 0.0
@@ -1227,6 +1314,7 @@ class Chart(QWidget):
         if old_symbol and new_symbol and old_symbol != new_symbol:
             self._reset_pan()
         self.top = new
+        self.ao_values = _awesome_series(self.top.get("ohlc") or [])
         d = self.dash
         d.lb_chsym.setText(self.top.get("symbol", "-"))
         self.update()
@@ -1317,16 +1405,53 @@ class Chart(QWidget):
             p.setPen(QColor(DIM)); p.setFont(sans(8))
             msg = top.get("chart_message") or "menunggu data candle..."
             p.drawText(QRectF(0, 0, W, H), Qt.AlignCenter, msg)
+            self._paint_awesome(p, H)
             return
         R = 56
         PW = W - R
+        # ---- v4.50 (user): INDIKATOR DI CHART, semua di rataan HL/2 --
+        # EMA13 hijau (M1-M30), EMA21 orange dan EMA8 hijau tua
+        # (semua TF M1-MN), EMA120 merah tebal (semua TF M1-MN), BB semua TF.
         tfv = getattr(self.dash, "tf", "M15") or "M15"
+        higher = tfv in ("H1", "H4", "D1", "W1", "MN")
+        srcv = _hl2(ohlc)
+        ema13 = None if higher else _ema_series(srcv, 13)
+        ema21 = _ema_series(srcv, 21)
+        ema8 = _ema_series(srcv, 8)
+        ema120 = _ema_series(srcv, 120)
+        bbm, bbu, bbl = _bb_series(srcv, 20, 2.1)
+        # v4.51 (user): BB kedua -- periode 20, SELISIH 3.000, semua TF
+        # (middle-nya = garis sama dgn BB 20/2.1 karena period & sumber
+        # sama; yang baru terlihat = pita upper/lower lebih LEBAR)
+        bbm3, bbu3, bbl3 = _bb_series(srcv, 20, 3.0)
+        # Riwayat ekstra dipakai utk warmup, bukan memadatkan chart FIT.
+        # Indikator dihitung di atas SELURUH data sebelum slice ini.
         ohlc = ohlc[-260:]
+        ema13 = ema13[-260:] if ema13 else ema13
+        ema21 = ema21[-260:] if ema21 else ema21
+        ema8 = ema8[-260:] if ema8 else ema8
+        ema120 = ema120[-260:] if ema120 else ema120
+        bbm, bbu, bbl = bbm[-260:], bbu[-260:], bbl[-260:]
+        bbm3, bbu3, bbl3 = bbm3[-260:], bbu3[-260:], bbl3[-260:]
+        # ---- v4.52 (user): ZOOM -- tampilkan hanya 'vis' candle
+        # TERAKHIR.  Indikator tetap dihitung dari SEMUA data di atas
+        # (EMA/BB kontinu), hanya jendela tampil yang dislice.
         n_full = len(ohlc)
         vis, lo, hi, step, cw = _chart_geometry(
-            ohlc, (), self.zoom, W, top.get("sl"), top.get("tp"), self.pan_y)
+            ohlc, (ema13, ema21, ema8, ema120, bbm, bbu, bbl, bbu3, bbl3),
+            self.zoom, W, top.get("sl"), top.get("tp"), self.pan_y)
         if vis < n_full:
             ohlc = ohlc[-vis:]
+        ema13 = ema13[-vis:] if ema13 else ema13
+        ema21 = ema21[-vis:] if ema21 else ema21
+        ema8 = ema8[-vis:] if ema8 else ema8
+        ema120 = ema120[-vis:] if ema120 else ema120
+        bbm = bbm[-vis:] if bbm else bbm
+        bbu = bbu[-vis:] if bbu else bbu
+        bbl = bbl[-vis:] if bbl else bbl
+        bbm3 = bbm3[-vis:] if bbm3 else bbm3
+        bbu3 = bbu3[-vis:] if bbu3 else bbu3
+        bbl3 = bbl3[-vis:] if bbl3 else bbl3
         # label % & harga terakhir ikut jendela yang terlihat
         try:
             last = float(ohlc[-1][4])
@@ -1403,6 +1528,42 @@ class Chart(QWidget):
         # v4.50 (user): garis harga cyan lama DIGANTI 5 indikator agar
         # chart bersih (gradasi area di bawah harga tetap ada).
 
+        def _poly(series, col, w0=1, dashed=False):
+            if not series:
+                return
+            pen0 = QPen(QColor(col), w0)
+            if dashed:
+                pen0.setStyle(Qt.DashLine)
+            p.setPen(pen0)
+            p.setBrush(Qt.NoBrush)
+            path = QPainterPath()
+            active = False
+            for i0 in range(n):
+                v0 = series[i0]
+                if v0 is None:
+                    active = False
+                    continue
+                pt = QPointF(4 + i0 * step + step / 2, y(v0))
+                if active:
+                    path.lineTo(pt)
+                else:
+                    path.moveTo(pt)
+                    active = True
+            p.drawPath(path)
+
+        _poly(bbm, CY, 1, dashed=True)          # BB middle BIRU putus-putus
+        _poly(bbu, _BB_L_C, 1)                  # BB upper abu-abu tipis
+        _poly(bbl, _BB_L_C, 1)                  # BB lower abu-abu tipis
+        _poly(bbm3, CY, 1, dashed=True)         # v4.51 BB(20,3.0) middle
+        _poly(bbu3, _BB_L_C, 1)                 #   upper abu tipis (lebar)
+        _poly(bbl3, _BB_L_C, 1)                 #   lower abu tipis (lebar)
+        if ema13 is not None:
+            _poly(ema13, GRN, 1)                # EMA13 HIJAU (M1-M30)
+        _poly(ema21, _EMA21_C, 1)               # EMA21 ORANGE (semua TF)
+        if ema8 is not None:
+            _poly(ema8, _EMA8_C, 1)             # EMA8 HIJAU TUA (semua TF)
+        if ema120 is not None:
+            _poly(ema120, RED, 3)               # EMA120 MERAH TEBAL (semua TF)
         p.restore()
         for val, c0, nm in ((top.get("sl"), RED, "SL"),
                             (top.get("tp"), GRN, "TP")):
@@ -1451,11 +1612,15 @@ class Chart(QWidget):
             x0 = 4 + i0 * step + step / 2
             p.drawText(QPointF(min(max(x0 - 12, 2), PW - 26), H - 7), t0)
         source = _chart_source_display(top.get("chart_source"))
+        source = (source + " | " if source else "") + "INDIKATOR HL/2 | SINYAL CLOSE"
         if source:
             p.setPen(QColor(AMBER if str(top.get("chart_source_kind") or "").upper() == "SIMULASI" else DIM2))
             p.setFont(sans(7))
             p.drawText(QPointF(10, H - 42), source)
         notice = top.get("chart_notice") or ""
+        if len(srcv) < 121:
+            notice = (notice + "  |  " if notice else "") + \
+                "EMA120: riwayat belum cukup (%d candle; perlu 121)" % len(srcv)
         if notice:
             p.setPen(QColor(AMBER)); p.setFont(sans(7))
             p.drawText(QPointF(10, H - 27), notice)
@@ -1488,7 +1653,58 @@ class Chart(QWidget):
             p.drawRoundedRect(QRectF(6, 6, pr, 16), 4, 4)
             p.setPen(QColor(GRN if up else RED)); p.setFont(mono(7))
             p.drawText(QPointF(14, 17), info)
+        self._paint_awesome(p, H)
 
+    def _paint_awesome(self, p, price_height):
+        """Gambar histogram di dalam area bawah widget Chart yang sama."""
+        p.save()
+        try:
+            p.translate(0, price_height)
+            W,H=self.width(),self.height()-price_height;PW=W-56
+            p.setPen(QPen(QColor("#303047"), 1));p.drawLine(QPointF(0,0),QPointF(W,0))
+            p.setFont(sans(8,True));p.setPen(QColor(GOLD))
+            p.drawText(QPointF(10,15),"AWESOME OSCILLATOR (5, 34)")
+            if len(self.ao_values) < 34:
+                p.setFont(sans(7));p.setPen(QColor(DIM))
+                p.drawText(QPointF(10,38),"Menunggu data: %d / 34 candle" % len(self.ao_values))
+                return
+            rows=self.top.get("ohlc") or []
+            n_full=min(260,len(rows))
+            vis,step,cw=_chart_x_geometry(n_full,self.zoom,W)
+            start=len(rows)-min(n_full,vis)
+            visible=self.ao_values[start:]
+            finite=[v for v in visible if v is not None and math.isfinite(v)]
+            if not finite:
+                p.setFont(sans(7));p.setPen(QColor(DIM))
+                p.drawText(QPointF(10,38),"Nilai AO belum tersedia di viewport")
+                return
+            latest=self.ao_values[-1]
+            if latest is not None and math.isfinite(latest):
+                p.setFont(mono(7,True));p.setPen(QColor(TX))
+                p.drawText(QPointF(215,15),"%+.5f" % latest)
+            lo,hi=min(min(finite),0.0),max(max(finite),0.0)
+            if hi <= lo:
+                lo,hi=-1.0,1.0
+            pad=(hi-lo)*0.08;lo-=pad;hi+=pad
+            y0,y1=22.0,float(H-7)
+            def y(value):return y0+(hi-value)*(y1-y0)/(hi-lo)
+            zero=y(0.0)
+            p.setPen(QPen(QColor("#51566b"),1));p.drawLine(QPointF(0,zero),QPointF(PW,zero))
+            p.setFont(mono(6));p.setPen(QColor(DIM))
+            p.drawText(QPointF(PW+5,zero+3),"0")
+            offset=(step-cw)/2.0
+            p.save();p.setClipRect(QRectF(0,y0,PW,y1-y0))
+            for i,value in enumerate(visible):
+                if value is None or not math.isfinite(value):
+                    continue
+                absolute=start+i
+                prev=self.ao_values[absolute-1] if absolute>0 else None
+                yy=y(value)
+                p.setPen(Qt.NoPen);p.setBrush(QColor(_ao_color(value,prev)))
+                p.drawRect(QRectF(4+i*step+offset,min(yy,zero),cw,max(1.0,abs(zero-yy))))
+            p.restore()
+        finally:
+            p.restore()
 
 
 def _power_icon(color):
@@ -2225,6 +2441,7 @@ class Dash(QWidget):
         self.txt = QTextEdit()
         self.txt.setReadOnly(True)
         self.txt.setStyleSheet("background:transparent;border:none;")
+        self.txt.setToolTip("Log runtime dalam memori; kosong kembali saat backend dimulai ulang. Bukan riwayat transaksi broker.")
         pl.addWidget(self.txt, 1)
         right.addWidget(p, 1)
 
@@ -2675,6 +2892,7 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             value.setStyleSheet("color:#a8a9b4;background:#31333f;border-radius:7px;font-size:8pt;font-weight:bold;padding:2px 5px;")
         self.lb_system_footer.setText("STATUS SISTEM TIDAK DIKETAHUI — OFFLINE")
         self.lb_modules_footer.setText("STATUS MODUL TIDAK DIKETAHUI — OFFLINE")
+        self.txt.setPlainText("ENGINE OFFLINE — log runtime tidak tersedia")
         self.sess_info = {k: (None, "OFFLINE") for k in ("SYDNEY", "TOKYO", "LONDON", "NEW YORK")}
         self.sessw.refresh()
 
@@ -2959,7 +3177,10 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     "POSITIONS" in w0.text():
                 w0.setText("ACTIVE POSITIONS (%d)" % npos if s.get("positions_available") else "ACTIVE POSITIONS (TIDAK TERSEDIA)")
 
-        # log
+        # Log runtime ini hanya dalam memori; bukan riwayat broker lengkap.
+        log_running = bool((s.get("s4_runtime") or {}).get("worker_running"))
+        self.lb_rec.setText("[ LOG ONLINE ]" if log_running else "[ LOG TERHENTI ]")
+        self.lb_rec.setStyleSheet("color:%s;font-size:7pt;font-weight:bold;background:transparent;" % (GRN if log_running else DIM))
         html = []
         for ln in list(s.get("log") or [])[::-1]:
             tag = (ln.get("tag") or "INFO").upper()
@@ -2967,8 +3188,10 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             html.append("<span style='color:#3f7a5c'>[%s]</span> "
                         "<span style='color:%s'>[ %s ]</span> "
                         "<span style='color:#a9ffd0'>%s</span>" % (
-                            ln.get("ts", ""), col, tag,
-                            (ln.get("msg", "") or "")))
+                            html_lib.escape(str(ln.get("ts", ""))), col, html_lib.escape(tag),
+                            html_lib.escape(str(ln.get("msg", "") or ""))))
+        if not html:
+            html.append("<span style='color:#9aa2c8'>Belum ada aktivitas dari runtime S4.</span>")
         html.append("<span style='color:%s'>root@rbt-fx:~$ \u258a</span>"
                     % GOLD)
         self.txt.setHtml("<br>".join(html))
@@ -2996,7 +3219,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
         # Label bersumber status nyata, bukan contoh statis dari mockup.
         self.lb_system_footer.setText("MODE SIMULASI" if _sim_chart else "STATUS SISTEM TERKINI")
         if s.get("s4_runtime"):
-            self.lb_modules_footer.setText("RUNTIME DEMO EKSPERIMENTAL · " + ("STRATEGI KOSONG" if s.get("strategy_empty") else "STRATEGI TERHUBUNG"))
+            account_label = _account_market_label(mode, conn, s.get("scanner") or [])
+            self.lb_modules_footer.setText(account_label + " · " + ("STRATEGI ENTRY BELUM AKTIF" if s.get("strategy_empty") else "STRATEGI TERHUBUNG"))
         else:
             self.lb_modules_footer.setText("STRATEGI KOSONG · ENTRY & EXIT OTOMATIS OFF"
                 if s.get("strategy_empty") else "STATUS MODUL SISTEM")
@@ -3033,7 +3257,8 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
                     "RUNTIME_DEMO_NONAKTIF":"RUNTIME DEMO OFF",
                     "WORKER_TIDAK_MERESPONS":"WORKER TIDAK MERESPONS"}
             state=rt.get("state", "STATUS TIDAK DIKETAHUI")
-            msg, c0 = "DEMO EKSPERIMENTAL — " + labels.get(state, str(state).replace('_',' ')), AMBER
+            account_label = _account_market_label(mode, conn, s.get("scanner") or [])
+            msg, c0 = account_label + " — " + labels.get(state, str(state).replace('_',' ')), AMBER
         elif s.get("monitor_only"):
             msg, c0 = "FILTER DIEVALUASI — ENTRY & EXIT OTOMATIS BELUM ADA", AMBER
         elif s.get("engine_stale"):
@@ -3111,9 +3336,10 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             mode = str(snap.get("mode", "")).upper()
             terminal = str(snap.get("terminal", "")).upper()
             source = str(j.get("source", "")).upper()
-            if source and ((mode == "SIMULASI" and source != "SIMULASI") or
-                           (mode == "LIVE" and (source == "SIMULASI" or
-                            (terminal in ("MT4", "MT5") and source != terminal)))):
+            if ((mode == "SIMULASI" and source != "SIMULASI") or
+                (mode in ("LIVE", "DEMO") and (source == "SIMULASI" or
+                 (terminal in ("MT4", "MT5") and source != terminal)))):
+                self._last_chart_error = "Sumber chart tidak cocok dengan terminal"
                 return None
             ohlc = j.get("ohlc") or []
             last_ts = None

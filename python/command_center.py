@@ -41,6 +41,7 @@ def make_server(monitor,port=8082,runtime=None):
                     status=dict(monitor.latest() if monitor._worker else monitor.status())
                     if runtime is not None:
                         rt=runtime.latest()
+                        status['log']=rt.get('log',[])
                         status.update(s4_runtime=rt,s4_runtime_protocol='S4_RUNTIME_V1',monitor_only=False,
                                       strategy_empty=not rt.get('strategy_attached',False))
                         controls=dict(status.get('controls_status') or {})
