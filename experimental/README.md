@@ -1,0 +1,15 @@
+# Fondasi eksekusi eksperimental — simulasi saja
+
+`paper_engine.py` menyediakan kerangka kandidat generik, contoh pemeriksaan kontrol, SL/TP dan risiko simulasi, state machine/jurnal SQLite, prioritas penutupan news serta exit berdasarkan permintaan pemanggil. Ia **tidak berisi strategi lama atau baru**, tidak berjalan dari launcher/dashboard, dan secara eksplisit hanya menerima objek `PaperBroker` lokal yang seluruh posisi dan aksinya berada di memori. Angka risiko/ukuran kontrak pada tes adalah contoh fiktif, bukan aturan pengguna.
+
+`cycle` harus dipanggil oleh program lain untuk setiap siklus. Ini bukan scheduler otomatis. Ia memproses posisi fake terdaftar sebelum entry, memblokir pending hasil yang belum pasti, dan tidak langsung membuka kembali setelah close. Model memori tidak membuktikan isolasi antarpemroses, fill, SL/TP, kondisi race, atau rekonsiliasi pada broker sungguhan; tidak mengimplementasikan trailing, P&L/SL fill, daily loss, spread/komisi broker, margin, atau proteksi live.
+
+`mt5_readiness_diagnostic.py` hanya membaca MT5 yang sedang login untuk menyajikan beberapa hambatan; bukan izin trading atau pemeriksaan atomik. Ia tidak meminta/menyimpan kredensial, tidak mengubah Market Watch dan tidak mengirim transaksi. Jalankan pada Windows **setelah secara sadar menyalin cabang eksperimental dan dependensinya**, bukan dari updater main:
+
+```
+python experimental\mt5_readiness_diagnostic.py NAMA_SIMBOL_BROKER
+```
+
+Pemilihan terminal default oleh MT5 Python perlu diperiksa langsung oleh pengguna. Uji pada Windows belum dilakukan. Data pribadi akun tidak perlu dibagikan; hasil diagnostik tidak menampilkan nomor login/server.
+
+**Sistem yang berjalan sekarang tetap monitor-only; jalur eksekusi MT5 nyata belum dibuat atau dihubungkan. Jangan menyamakan hasil tes fake dengan kelayakan demo/live.**
