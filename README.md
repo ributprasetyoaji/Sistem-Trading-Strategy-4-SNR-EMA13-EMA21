@@ -1,6 +1,10 @@
-# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.83
+# RBT FX — dashboard MT5 dan runtime demo eksperimental 4.84
 
-Aplikasi membaca akun, posisi, harga dan chart dari MT5, mengevaluasi switch pair, lot, news dan weekend, dan menjalankan worker demo eksperimental. **Tidak ada strategi entry terpasang.** Tanpa konfigurasi risiko dan jurnal yang dibuat dengan sengaja, worker hanya menunggu dan tidak mengirim transaksi. Jika dikonfigurasi, ia dapat menutup posisi S4 yang sudah terverifikasi; jalur MT5 ini belum diuji pada broker nyata. `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed=False` pada evaluator monitor hanya berarti evaluator itu tidak memberikan otorisasi; nilai tersebut **bukan saklar pemutus order pada worker**.
+Aplikasi membaca akun, posisi, harga dan chart dari MT5, mengevaluasi switch pair, lot, news dan weekend, dan menjalankan worker demo eksperimental. **Sinyal Entry-2 S4 tampil sebagai simulasi; strategi belum terhubung ke eksekusi order.** Tanpa konfigurasi risiko dan jurnal yang dibuat dengan sengaja, worker hanya menunggu dan tidak mengirim transaksi. Jika dikonfigurasi, ia dapat menutup posisi S4 yang sudah terverifikasi; jalur MT5 ini belum diuji pada broker nyata. `FILTER OK` hanya berarti konfigurasi yang diperiksa lolos; bukan izin trading atau jaminan transaksi dapat dieksekusi. `order_allowed=False` pada evaluator monitor hanya berarti evaluator itu tidak memberikan otorisasi; nilai tersebut **bukan saklar pemutus order pada worker**.
+
+## Pratinjau sinyal Strategy 4
+
+Untuk pair ON yang terlihat di Market Watch dan memiliki harga mutakhir, kolom SIGNAL menampilkan BUY/SELL dari candle tutup H1/M5/M1 berdasarkan Entry-2. Label simulasi berarti **bukan order atau izin trading**; hasil indikator belum diuji paritas dengan MT5/broker. Filter OK bukan izin entry. Data chart yang kurang atau lama meniadakan sinyal. Daily loss S4, SL/trailing broker dan Telegram belum terintegrasi. **Strategi selain S4 tidak diaktifkan.**
 
 ## Operasional empat menu
 
@@ -25,7 +29,7 @@ Proses berjalan berkala saat engine hidup sekalipun dashboard ditutup. UI dapat 
 
 1. Tutup proses/dashboard S4 lama, periksa port 8082, lalu buka MT5 dan login secara manual. `MT5_PATH.txt` opsional memilih terminal.
 2. Pasang Python dan paket dengan `python -m pip install -r requirements.txt`, kemudian jalankan `MULAI_SEMUA.bat` versi monitor terbaru. BAT memeriksa pembaruan `main` ketika dimulai.
-3. Updater BAT versi lama tidak menghapus file lama atau mengganti BAT. Updater monitor 4.80/4.81/4.82 perlu dijalankan dua kali agar modul runtime eksperimental ikut terpasang: jalankan updater, tutup proses, lalu jalankan updater lagi sebelum membuka monitor. Bila belum memakai BAT monitor baru, unduh repo dan salin program/BAT terbaru secara manual tanpa menghapus data atau kredensial lokal.
+3. Updater BAT versi lama tidak menghapus file lama atau mengganti BAT. Updater monitor 4.80/4.81/4.82/4.83 perlu dijalankan dua kali agar seluruh modul simulasi Entry-2 terpasang: jalankan updater, tutup proses, lalu jalankan updater lagi sebelum membuka monitor. Bila belum memakai BAT monitor baru, unduh repo dan salin program/BAT terbaru secara manual tanpa menghapus data atau kredensial lokal.
 4. Pengujian lokal menggunakan stub dan Qt offscreen; belum ada pengujian pada Windows atau akun MT5 pengguna.
 
 ## Modul eksperimen

@@ -86,7 +86,7 @@ def main():
     server=make_server(monitor,runtime=runtime)
     monitor.start_background()
     if runtime:runtime.start()
-    print('S4: runtime demo eksperimental; tidak ada strategi entry terpasang.',flush=True)
+    print('S4: pratinjau Entry-2 hanya simulasi; belum ada strategi yang mengirim entry.',flush=True)
     print('Jika dikonfigurasi, runtime dapat menutup posisi demo S4; belum teruji broker.',flush=True)
     print('Risiko pergantian akun pada order_send belum teratasi. Program tidak mematikan EA lain.',flush=True)
     try:server.serve_forever()

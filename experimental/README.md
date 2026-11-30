@@ -19,3 +19,7 @@ Pemilihan terminal default oleh MT5 Python perlu diperiksa langsung oleh penggun
 `mt5_demo_engine.py` dan `demo_order_journal.py` berisi prototipe yang dapat memanggil `order_send` bila dipakai oleh pemanggil eksternal dengan `enabled=True`. Interlock pengembangan telah dilepas atas permintaan pengguna; **default nonaktif**, belum ada strategi; worker dashboard baru membutuhkan konfigurasi risiko dan jurnal yang tidak dibuat otomatis. Pemeriksaan demo tidak atomik terhadap penggantian akun; ada risiko transaksi pada akun live jika akun terminal berganti saat pengiriman. Belum diuji pada Windows/broker dan belum siap dipakai trading. Lihat `MT5_ENGINE_WIP.md`.
 
 `connected_runtime.py` adalah jembatan worker eksperimental yang dimulai backend dan melaporkan status ke dashboard. Ia hanya menggunakan strategi kosong secara default dan tidak membuat konfigurasi risiko/jurnal atau baseline harian; bila disiapkan, dapat melakukan manajemen posisi demo S4. Belum diuji broker/Windows; lihat `MT5_ENGINE_WIP.md`.
+
+## Pratinjau Entry-2 Strategy 4
+
+Monitor dapat menampilkan sinyal Entry-2 pada pair ON, tetapi itu hanya simulasi dan tidak tersambung ke order. Modul ledger harian juga hanya simulasi tanpa data broker terverifikasi. SL, trailing, guard S4 dan Telegram belum aktif untuk order. Lihat `ENTRY2_SIMULASI_WIP.md`.

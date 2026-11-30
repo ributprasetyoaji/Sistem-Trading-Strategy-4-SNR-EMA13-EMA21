@@ -49,7 +49,7 @@ class Monitor:
     def status(self):
         with self.lock:
             now=time.time()
-            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.83-runtime-wip',
+            out={'monitor_only':True,'strategy_id':'S4','strategy_empty':True,'version':'4.84-s4-signal-preview',
                  'ts':time.strftime('%Y-%m-%d %H:%M:%S'), 'ts_epoch':now,
                  'ts_wib':time.strftime('%Y-%m-%d %H:%M:%S',time.gmtime(now+25200)),
                  'terminal':'MT5','mode':'OFFLINE','connected':False,'risk':{'trade_on':False},
@@ -98,11 +98,23 @@ class Monitor:
                         elif getattr(a,'trade_mode',None)!=getattr(self.api,'ACCOUNT_TRADE_MODE_DEMO',0):
                             blockers.append('MODE_AKUN_TIDAK_DIIZINKAN')
                         config=settings.get('data',{}).get('pairs',{}).get(name.upper(),{})
+                        # Entry-2 is visible only as a signal preview. No Candidate,
+                        # risk authorization, or order is produced by the monitor.
+                        preview={'signal':None,'reason':'PAIR_OFF_ATAU_DATA_LAMA','order_allowed':False}
+                        if fresh and config.get('enabled') is True:
+                            try:
+                                from experimental.entry2_rules import evaluate
+                                charts=[self.chart(name,tf,500) for tf in ('H1','M5','M1')]
+                                if not all(x.get('ok') and x.get('symbol')==name for x in charts):
+                                    raise ValueError('DATA_CHART_TIDAK_TERSEDIA')
+                                preview=evaluate(symbol=name,h1=charts[0]['ohlc'],m5=charts[1]['ohlc'],m1=charts[2]['ohlc'],now=now)
+                            except Exception:
+                                preview={'signal':None,'reason':'DATA_CHART_ATAU_MODUL_TIDAK_TERSEDIA','order_allowed':False}
                         quotes.append({'symbol':name,'price':float(bid),'digits':int(item.digits),
                             'spread':getattr(item,'spread',0),'regime':'-','signal':'-','score':0,
                             'trend_pct':0,'status':'MONITOR' if fresh else 'DATA LAMA',
                             'sw':bool(config.get('enabled',False)),'lot':config.get('lot',''), 'controls':control,
-                            'preliminary_blockers':blockers})
+                            'entry2_preview':preview,'preliminary_blockers':blockers})
                 final=self.api.account_info()
                 if final is None or (final.login,final.server)!=(a.login,a.server):
                     raise RuntimeError('Akun MT5 berubah saat pembacaan')

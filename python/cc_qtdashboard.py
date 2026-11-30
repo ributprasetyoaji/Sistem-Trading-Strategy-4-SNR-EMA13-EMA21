@@ -2014,7 +2014,7 @@ class Dash(QWidget):
         pl = QVBoxLayout(p)
         pl.setContentsMargins(2, 0, 2, 6)
         pl.setSpacing(3)
-        self._ptitle(pl, "MULTI-PAIR MONITOR", "BACA SAJA",
+        self._ptitle(pl, "MULTI-PAIR MONITOR", "SINYAL S4 SIMULASI - BUKAN ORDER",
                      ACC)
         tabs = QHBoxLayout()
         tabs.setContentsMargins(10, 0, 10, 0)
@@ -2879,9 +2879,11 @@ Pair 24/7: BTCUSD | 24/7. Hari dalam WIB, gunakan nama pair broker.""")
             ulot = float(entry.get('lot') or 0.0)
             self._lot_map[str(r.get("symbol") or '').upper()] = ulot
             lotv = ("%g" % ulot) if ulot > 0 else "-"
+            preview = r.get("entry2_preview") or {}
+            preview_signal = preview.get("signal") if preview.get("signal") in ("BUY", "SELL") else "-"
             vals = ("%02d" % i, r.get("symbol"),
                     fmt(r.get("price"), r.get("digits", 2)), r.get("spread"),
-                    reg, "-", "-", "-", stag, swv, lotv)
+                    reg, preview_signal, "-", "-", stag, swv, lotv)
             r0 = self.tv.rowCount()
             self.tv.insertRow(r0)
             for c0, v0 in enumerate(vals):
